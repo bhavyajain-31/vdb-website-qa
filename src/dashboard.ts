@@ -48,6 +48,18 @@ export function renderDashboard(r: RunReport, cfg: Config): string {
     menuImgs: r.scenarios.filter(c => c.kind === 'menu').flatMap(c => (c.images ?? []).map(i => ({ src: i.src, s: i.status, why: i.reason, pos: i.position ?? c.name, w: i.naturalWidth, h: i.naturalHeight }))),
     images: img.entries.map(e => ({ ...e, pages: e.pages.map(short) })),
     imgTotals: img.totals,
+    noLinks: r.links.length === 0,
+    view: r.view ?? 'links',
+    jr: r.journeys ? {
+      phase: r.journeys.phase, at: r.journeys.startedAt, ms: r.journeys.durationMs,
+      cases: r.journeys.cases.map(c => ({ id: c.id, area: c.area, t: c.title, steps: c.steps, exp: c.expected, pr: c.priority, known: c.known, s: c.status, act: c.actual, why: c.reasons, log: c.log, url: c.url, shot: c.screenshot, at: c.testedAt, ms: c.ms })),
+    } : null,
+    tr: r.tracker ? {
+      phase: r.tracker.phase, at: r.tracker.startedAt, ms: r.tracker.durationMs,
+      cases: r.tracker.cases.map(c => ({ id: c.id, area: c.area, t: c.title, steps: c.steps, exp: c.expected, pr: c.priority, known: c.known, s: c.status, act: c.actual, why: c.reasons, log: c.log, url: c.url, shot: c.screenshot, at: c.testedAt, ms: c.ms })),
+      pages: r.tracker.pages ?? [],
+      perfMs: 3000,
+    } : null,
   };
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
   const logoLight = logo('VDB-MAIN-TAG.svg'), logoDark = logo('VDB-WHITE-TAG.svg');
@@ -196,6 +208,7 @@ details.tech table{font-size:12.5px;margin-top:6px;background:var(--surface)}
   <section class="tab" id="t-home" role="tabpanel"></section>
   <section class="tab" id="t-links" role="tabpanel"></section>
   <section class="tab" id="t-images" role="tabpanel"></section>
+  <section class="tab" id="t-tracker" role="tabpanel"></section>
 </main>
 <script type="application/json" id="qa-data">${json}</script>
 <script>
@@ -228,12 +241,20 @@ function store(k, v){ try { if (v === undefined) return JSON.parse(localStorage.
 var dur = Math.round(D.durationMs/60000*10)/10;
 var started = new Date(D.startedAt);
 var executed = D.runs.length ? D.runs[D.runs.length-1].executed : 0;
+if (D.view === 'tracker' && D.tr) {
+  var trRan = D.tr.cases.filter(function(c){ return c.s !== 'SKIPPED'; });
+  document.getElementById('meta').innerHTML = '<span>Site <b>' + e(D.base) + '</b></span><span>Daily tracker run <b>' + e(new Date(D.tr.at).toLocaleString()) + '</b></span><span>Took <b>' + (Math.round(D.tr.ms/6000)/10) + ' min</b></span>' +
+    '<span>Automated <b>' + trRan.length + '</b> · passed <b>' + trRan.filter(function(c){ return c.s==='PASS'||c.s==='WARN'; }).length + '</b> · failed <b>' + trRan.filter(function(c){ return c.s==='FAIL'; }).length + '</b> · manual / skipped <b>' + D.tr.cases.filter(function(c){ return c.s==='SKIPPED'; }).length + '</b></span>';
+} else {
 document.getElementById('meta').innerHTML = '<span>Site <b>' + e(D.base) + '</b></span><span>Run <b>' + e(started.toLocaleString()) + '</b></span><span>Took <b>' + dur + ' min</b></span>' +
-  '<span>Tested this run <b>' + executed + '</b> · kept from earlier runs <b>' + D.links.filter(function(l){return l.carried;}).length + '</b></span><span>Testing cycle <b>' + e(D.cycleId) + '</b> (run ' + D.runs.length + ')</span>';
+  '<span>Tested this run <b>' + executed + '</b> · kept from earlier runs <b>' + D.links.filter(function(l){return l.carried;}).length + '</b></span><span>Testing cycle <b>' + e(D.cycleId) + '</b> (run ' + D.runs.length + ')</span>' +
+  (D.tr ? '<span>Test cases <b>' + D.tr.cases.filter(function(c){ return c.s==='FAIL'; }).length + ' failed</b> of ' + D.tr.cases.filter(function(c){ return c.s!=='SKIPPED'; }).length + ' automated</span>' : '');
+}
 
 // ---------- tabs
-var TABS = [['summary','Summary'],['home','Homepage & speed'],['links','Deeplinks'],['images','Images']];
-var badge = { summary: S.critical, home: (D.places.length ? D.places.filter(function(p){ return p.s==='FAIL'; }).length : D.links.filter(function(l){ return l.depth===0 && l.s==='FAIL'; }).length) + D.comps.filter(function(c){return c.s==='FAIL' && c.kind!=='copy';}).length, links: S.fail, images: D.imgTotals.failed };
+// one main report: Phase 1 tabs, plus the daily test cases (Phase 2) as the "Test cases" tab when they ran with it
+var TABS = D.view === 'tracker' ? [['tracker','Daily tracker']] : [['summary','Summary'],['home','Homepage & speed'],['links','Deeplinks'],['images','Images']].concat(D.tr ? [['tracker','Test cases']] : []);
+var badge = { summary: S.critical, home: (D.places.length ? D.places.filter(function(p){ return p.s==='FAIL'; }).length : D.links.filter(function(l){ return l.depth===0 && l.s==='FAIL'; }).length) + D.comps.filter(function(c){return c.s==='FAIL' && c.kind!=='copy';}).length, links: S.fail, images: D.imgTotals.failed, perf: 0, tracker: D.tr ? D.tr.cases.filter(function(c){ return c.s==='FAIL'; }).length : 0 };
 var tabsEl = document.getElementById('tabs');
 TABS.forEach(function(t){
   var b = document.createElement('button'); b.setAttribute('role','tab'); b.id = 'b-' + t[0];
@@ -266,6 +287,14 @@ function show(id){
   });
   h += '<div class="tile ' + (D.imgTotals.failed ? 'FAIL' : 'PASS') + '"><div class="n">' + D.imgTotals.failed + '</div><div class="l">Broken images</div><div class="h">of ' + D.imgTotals.tested + ' different images tested (' + D.imgTotals.identified + ' found)</div></div>';
   h += '</div>';
+  if (D.tr) {
+    var tc = D.tr.cases;
+    h += '<h2>Test cases (daily tracker)</h2><p class="lead">TC-01 to TC-33, run like a shopper on ' + e(new Date(D.tr.at).toLocaleString()) + '. Click a box to see those test cases.</p><div class="grid">';
+    ['FAIL','WARN','BLOCKED','PASS','SKIPPED'].forEach(function(s){
+      h += '<button class="tile ' + s + '" data-tc="' + s + '"><div class="n">' + tc.filter(function(c){ return c.s===s; }).length + '</div><div class="l">' + e(NAMES[s]) + '</div><div class="h">' + e({FAIL:'The store did not do what the test case expects.',WARN:'Works; something is worth a look.',BLOCKED:'The test could not decide; see the reason.',PASS:'Works as the test case expects.',SKIPPED:'Manual testing or nothing to test right now.'}[s]) + '</div></button>';
+    });
+    h += '</div>';
+  }
 
   // group issues by title
   var groups = {};
@@ -279,6 +308,10 @@ function show(id){
     var g = groups[t] || (groups[t] = { sev:c.sev, title:t, fix: c.kind==='session' ? 'Make the search page use the filters in its URL and ignore filters remembered from an earlier search.' : c.kind==='copy' ? 'Replace the placeholder text in the theme editor.' : 'See the Homepage & speed tab for the steps that failed.', owner: c.kind==='copy' ? 'Store admin / content' : 'Developer', items:[], explain:(c.why||[]).join(' ') });
     g.comps = (g.comps||[]).concat([c]);
   });
+  if (D.tr) {
+    var tcFail = D.tr.cases.filter(function(c){ return c.s==='FAIL'; });
+    if (tcFail.length) groups['Test case failed'] = { sev:'critical', title:'Test case failed', fix:'Open the Test cases tab for the steps, the reason and the screenshot.', owner:'Developer', items:[], explain: tcFail.length + ' daily test case' + (tcFail.length>1?'s':'') + ' did not do what the test case expects.', comps: tcFail.map(function(c){ return { name: c.id + ' ' + c.t, why: c.why }; }) };
+  }
   var dead = D.dead.filter(function(d){ return d.status==='FAIL'; });
   if (dead.length) groups['Clickable element does nothing'] = { sev:'critical', title:'Clickable element does nothing', fix:'Give the element a real link or remove it.', owner:'Store admin / content', items:[], explain: dead.length + ' element(s) look clickable but have no destination and nothing happens when clicked.', deads: dead };
   var order = {critical:0,performance:1,minor:2};
@@ -305,6 +338,7 @@ function show(id){
   }
   el.innerHTML = h;
   el.querySelectorAll('[data-go]').forEach(function(b){ b.onclick = function(){ LS.status = b.getAttribute('data-go'); renderLinks(); show('links'); window.scrollTo(0,0); }; });
+  el.querySelectorAll('[data-tc]').forEach(function(b){ b.onclick = function(){ if (CASE_FILTER.tr) CASE_FILTER.tr(b.getAttribute('data-tc')); show('tracker'); window.scrollTo(0,0); }; });
   el.querySelectorAll('[data-link]').forEach(function(a){ a.onclick = function(ev){ ev.preventDefault(); openLink(a.getAttribute('data-link')); }; });
   function genericExplain(g){ var x = g.explain.split(/[:(]/)[0]; return x.length > 30 ? x.replace(/\\s*$/, '') + (/[.!]$/.test(x) ? '' : '.') : g.explain; }
 })();
@@ -448,7 +482,8 @@ function renderLinks(){
   var rows = base.filter(function(l){ return LS.status==='all' || l.s===LS.status; });
   var sevRank = {critical:0,performance:1,minor:2};
   var areaRank = {'Header':0,'Mega menu':1,'Homepage':2,'Footer':3,'Deeper pages':4};
-  rows.sort(function(a,b){ var x = a.issues[0] ? sevRank[a.issues[0].severity] : 9, y = b.issues[0] ? sevRank[b.issues[0].severity] : 9; return x-y || (areaRank[a.where]||5)-(areaRank[b.where]||5) || a.rid.localeCompare(b.rid); });
+  var stRank = {FAIL:0,WARN:1,BLOCKED:2,PENDING:3,PASS:4,SKIPPED:5};
+  rows.sort(function(a,b){ var r = stRank[a.s] - stRank[b.s]; if (r) return r; var x = a.issues[0] ? sevRank[a.issues[0].severity] : 9, y = b.issues[0] ? sevRank[b.issues[0].severity] : 9; return x-y || (areaRank[a.where]||5)-(areaRank[b.where]||5) || a.rid.localeCompare(b.rid); });
   document.getElementById('lfBody').innerHTML = rows.map(function(l){
     var actual = l.direct ? link(l.direct) + (l.http ? ' <span class="small">HTTP ' + l.http + '</span>' : '') : (l.click ? link(l.click) : '<span class="small">–</span>');
     if (l.count != null || l.shown != null) actual += '<div class="small">' + (l.count != null ? l.count + ' results, ' : '') + (l.shown||0) + ' shown</div>';
@@ -509,7 +544,9 @@ renderLinks();
     var base = D.images.filter(function(i){ return !IS.q || (i.src + ' ' + i.pages.join(' ')).toLowerCase().indexOf(IS.q) >= 0; });
     document.getElementById('imStatus').innerHTML = ['PASS','FAIL','BLOCKED','SKIPPED','all'].map(function(s){ var n = base.filter(function(i){ return s==='all' || i.status===s; }).length; return '<button class="chip" data-s="' + s + '" aria-pressed="' + (IS.s===s) + '">' + e(s==='all' ? 'All' : s==='PASS' ? 'Loaded OK' : s==='FAIL' ? 'Broken' : NAMES[s]) + '<span class="c">' + n + '</span></button>'; }).join('');
     document.getElementById('imStatus').querySelectorAll('button').forEach(function(b){ b.onclick = function(){ IS.s = b.getAttribute('data-s'); IS.page = 0; render(); }; });
+    var imRank = {FAIL:0,BLOCKED:1,PASS:2,SKIPPED:3};
     var rows = base.filter(function(i){ return IS.s==='all' || i.status===IS.s; });
+    if (IS.s === 'all') rows = rows.map(function(x, k){ return [x, k]; }).sort(function(a, b){ return ((imRank[a[0].status]||0) - (imRank[b[0].status]||0)) || (a[1] - b[1]); }).map(function(x){ return x[0]; });
     var pages = Math.max(1, Math.ceil(rows.length / PER)); if (IS.page >= pages) IS.page = pages-1;
     document.getElementById('imBody').innerHTML = rows.slice(IS.page*PER, IS.page*PER+PER).map(function(i){
       var prev = i.status==='PASS' && /^https?:/.test(i.src) ? '<img class="thumb" loading="lazy" src="' + e(i.src) + '" alt="">' : '<div class="thumb"></div>';
@@ -523,8 +560,103 @@ renderLinks();
   render();
 })();
 
+// ---------- SCREENSHOTS open in a viewer on this page (browsers block opening embedded images in a new tab)
+(function(){
+  var box = document.createElement('div');
+  box.id = 'shotView';
+  box.setAttribute('role', 'dialog');
+  box.style.cssText = 'display:none;position:fixed;inset:0;z-index:9999;background:rgba(10,8,14,.82);align-items:center;justify-content:center;padding:24px;cursor:zoom-out';
+  box.innerHTML = '<div style="position:relative;max-width:96vw;max-height:92vh"><img alt="Screenshot" style="max-width:96vw;max-height:88vh;display:block;border-radius:8px;background:#fff"><div style="color:#fff;font-size:13px;margin-top:8px;text-align:center">Click anywhere or press Esc to close · <a style="color:#fff" target="_blank" download="screenshot.jpg">Download</a></div></div>';
+  document.body.appendChild(box);
+  function close(){ box.style.display = 'none'; }
+  box.addEventListener('click', function(ev){ if (!ev.target.closest('a')) close(); });
+  document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') close(); });
+  document.addEventListener('click', function(ev){
+    var a = ev.target.closest && ev.target.closest('a[href]');
+    if (!a || ev.ctrlKey || ev.metaKey) return;
+    var href = a.getAttribute('href') || '';
+    if (href.indexOf('data:image/') !== 0 && !/(^|\\/)screenshots\\/[^?#]+\\.(jpe?g|png)$/i.test(href)) return;
+    ev.preventDefault();
+    box.querySelector('img').src = href;
+    box.querySelector('a').href = href;
+    box.style.display = 'flex';
+  }, true);
+})();
+
+// ---------- PERFORMANCE CONCERNS (daily tracker only): steps that took more than 3 s to load or show results
+function perfSlow(J){
+  var LIM = J.perfMs || 3000;
+  return (J.pages || []).filter(function(p){ return p.caseId && (p.ms > LIM || !p.ok || p.tries > 1); }).sort(function(a,b){ return (b.ms + b.waitedMs) - (a.ms + a.waitedMs); });
+}
+function perfHtml(J){
+  var LIM = J.perfMs || 3000, slow = perfSlow(J);
+  var byId = {}; J.cases.forEach(function(c){ byId[c.id] = c; });
+  var h = '<p class="small" style="margin:6px 0 12px">Steps that took <b>more than ' + (LIM/1000) + ' s</b>, in passed and failed cases alike. <b>Page load</b> = until the page has loaded; <b>Results shown</b> = from the shopper’s action (Search, a filter, opening a list) until the results are on screen; <b>3D model</b> = until the 3D viewer draws the ring. When the store was busy (“too many requests” or no answer) the test waited and tried again; that wait is shown separately.</p>';
+  if (!slow.length) return h + '<div class="panel empty">Every step loaded within ' + (LIM/1000) + ' s.</div>';
+  return h + '<div class="panel tbl"><table><thead><tr><th>Test case</th><th>Result</th><th>What was slow</th><th>Address</th><th style="text-align:right">Time</th><th style="text-align:right">Waited (busy)</th></tr></thead><tbody>' +
+    slow.map(function(p){
+      var c = byId[p.caseId] || { t: '', s: 'PASS' };
+      var res = !p.ok ? '<div class="small" style="color:var(--fail)">Did not open' + (p.status ? ' (' + p.status + ')' : '') + '</div>' : p.tries > 1 ? '<div class="small" style="color:var(--warn)">Busy: opened on try ' + p.tries + '</div>' : '';
+      return '<tr><td class="lbl" style="white-space:nowrap">' + e(p.caseId) + '<div class="small">' + e(c.t) + '</div></td><td>' + pill(c.s) + '</td><td>' + e(p.kind || 'Page load') + ': ' + e(p.name) + res + '</td><td class="small">' + link(p.url) + '</td><td style="text-align:right;white-space:nowrap;font-weight:600;color:' + (p.ms > LIM * 2 ? 'var(--fail)' : 'var(--warn)') + '">' + secs(p.ms) + '</td><td style="text-align:right">' + (p.waitedMs ? secs(p.waitedMs) : '–') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+// ---------- TEST CASES (daily tracker): in the main report as "Test cases", or on its own as "Daily tracker"
+var CASE_FILTER = {};
+function caseTab(tabId, px, J, title, lead, empty){
+  var el = document.getElementById(tabId);
+  if (!J) { el.innerHTML = '<h2>' + e(title) + '</h2><div class="panel empty">' + empty + '</div>'; return; }
+  var C = J.cases;
+  var CS = { s: 'all', area: 'all', q: '', open: null };
+  var h = '<h2>' + e(J.phase) + '</h2><p class="lead">' + lead + ' Run ' + e(new Date(J.at).toLocaleString()) + ', took ' + (Math.round(J.ms/6000)/10) + ' min. Nothing is submitted or ordered; Add to cart uses a temporary cart. Click a row for the steps.</p><div class="grid">';
+  ['FAIL','WARN','BLOCKED','PASS','SKIPPED'].forEach(function(s){
+    var n = C.filter(function(c){ return c.s===s; }).length;
+    h += '<button class="tile ' + s + '" data-go="' + s + '"><div class="n">' + n + '</div><div class="l">' + e(NAMES[s]) + '</div><div class="h">' + e({FAIL:'The store did not do what the test case expects.',WARN:'Works; something is worth a look (see the reason).',BLOCKED:'The test could not decide (for example no stock to check). See the reason.',PASS:'Works as the test case expects.',SKIPPED:'Manual testing or nothing to test right now; the reason is shown.'}[s]) + '</div></button>';
+  });
+  h += '</div><div class="controls" id="' + px + 'tcStatus" style="margin-top:18px"></div><div class="controls"><select id="' + px + 'tcArea" aria-label="Area"></select><input type="search" id="' + px + 'tcQ" placeholder="Find by ID or words…" aria-label="Find a test case"></div>' +
+    '<div class="panel tbl" id="' + px + 'tcTable"><table><thead><tr><th>ID</th><th>Result</th><th>Test case</th><th class="hide-s">Expected result</th><th>What happened</th></tr></thead><tbody id="' + px + 'tcBody"></tbody></table></div><div id="' + px + 'tcPerf" style="display:none"></div>';
+  el.innerHTML = h;
+  var areas = []; C.forEach(function(c){ if (areas.indexOf(c.area) < 0) areas.push(c.area); });
+  var sel = document.getElementById(px + 'tcArea');
+  sel.innerHTML = '<option value="all">All areas</option>' + areas.map(function(a){ return '<option value="' + e(a) + '">' + e(a) + ' (' + C.filter(function(c){ return c.area===a; }).length + ')</option>'; }).join('');
+  sel.onchange = function(){ CS.area = this.value; render(); };
+  document.getElementById(px + 'tcQ').oninput = function(){ CS.q = this.value.toLowerCase(); render(); };
+  el.querySelectorAll('button.tile').forEach(function(b){ b.onclick = function(){ CS.s = b.getAttribute('data-go'); render(); }; });
+  CASE_FILTER[px] = function(st){ CS.s = st; render(); };
+  function render(){
+    var base = C.filter(function(c){ return (CS.area==='all' || c.area===CS.area) && (!CS.q || (c.id + ' ' + c.t + ' ' + c.exp + ' ' + c.act + ' ' + c.why.join(' ')).toLowerCase().indexOf(CS.q) >= 0); });
+    var st = document.getElementById(px + 'tcStatus');
+    st.innerHTML = ['all','FAIL','WARN','BLOCKED','PASS','SKIPPED'].map(function(s){ var n = base.filter(function(c){ return s==='all' || c.s===s; }).length; return '<button class="chip" data-s="' + s + '" aria-pressed="' + (CS.s===s) + '">' + e(s==='all' ? 'All' : NAMES[s]) + '<span class="c">' + n + '</span></button>'; }).join('') +
+      (J.pages ? '<button class="chip" data-s="PERF" aria-pressed="' + (CS.s==='PERF') + '">Performance concerns<span class="c">' + perfSlow(J).length + '</span></button>' : '');
+    st.querySelectorAll('button').forEach(function(b){ b.onclick = function(){ CS.s = b.getAttribute('data-s'); render(); }; });
+    var perfBox = document.getElementById(px + 'tcPerf'), table = document.getElementById(px + 'tcTable');
+    if (CS.s === 'PERF') { table.style.display = 'none'; perfBox.style.display = ''; perfBox.innerHTML = perfHtml(J); return; }
+    table.style.display = ''; perfBox.style.display = 'none';
+    var RANK = {FAIL:0,WARN:1,BLOCKED:2,PENDING:3,PASS:4,SKIPPED:5};
+    // failed cases first, then passed with warnings, couldn't verify, passed and skipped (sheet order inside each)
+    var rows = base.filter(function(c){ return CS.s==='all' || c.s===CS.s; }).map(function(c, i){ return [c, i]; })
+      .sort(function(a, b){ return (RANK[a[0].s] - RANK[b[0].s]) || (a[1] - b[1]); }).map(function(x){ return x[0]; });
+    document.getElementById(px + 'tcBody').innerHTML = rows.map(function(c){
+      var what = (c.act ? '<div>' + e(c.act) + '</div>' : '') + (c.why.length ? '<div style="color:' + (c.s==='FAIL' ? 'var(--fail)' : 'var(--muted)') + ';margin-top:4px">' + c.why.map(e).join('<br>') + '</div>' : '');
+      var row = '<tr class="row" data-id="' + e(c.id) + '"><td class="lbl" style="white-space:nowrap">' + e(c.id) + '<div class="small">' + e(c.pr) + '</div></td><td>' + pill(c.s) + '</td><td><div class="lbl">' + e(c.t) + '</div><div class="small">' + e(c.area) + '</div></td><td class="hide-s small" style="max-width:300px">' + e(c.exp) + '</td><td style="min-width:260px">' + what + (c.shot ? ' <a href="' + e(c.shot) + '" target="_blank">Screenshot</a>' : '') + '</td></tr>';
+      if (CS.open === c.id) row += '<tr class="detail"><td colspan="5"><div class="det"><div><dl>' +
+        '<dt>Steps in the sheet</dt><dd style="white-space:pre-line">' + e(c.steps) + '</dd>' +
+        '<dt>Expected</dt><dd>' + e(c.exp) + '</dd>' +
+        (c.known ? '<dt>Note in the sheet</dt><dd>' + e(c.known) + '</dd>' : '') +
+        '<dt>What the test did</dt><dd>' + (c.log.length ? '<ol style="margin:0;padding-left:18px">' + c.log.map(function(x){ return '<li>' + e(x) + '</li>'; }).join('') + '</ol>' : '–') + '</dd>' +
+        (c.url ? '<dt>Page</dt><dd>' + link(c.url) + '</dd>' : '') +
+        '<dt>Tested</dt><dd>' + e(new Date(c.at).toLocaleString()) + ' · ' + (Math.round(c.ms/100)/10) + ' s</dd></dl></div>' +
+        (c.shot ? '<div class="shot"><a href="' + e(c.shot) + '" target="_blank"><img src="' + e(c.shot) + '" alt="Screenshot of ' + e(c.id) + '" loading="lazy"></a></div>' : '<div></div>') + '</div></td></tr>';
+      return row;
+    }).join('') || '<tr><td colspan="5" class="empty">No test cases match.</td></tr>';
+    document.getElementById(px + 'tcBody').querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ var id = tr.getAttribute('data-id'); CS.open = CS.open===id ? null : id; render(); }; });
+  }
+  render();
+}
+caseTab('t-tracker', 'tr', D.tr, D.view === 'tracker' ? 'Daily tracker' : 'Test cases', 'The daily monitoring tracker (TC-01 to TC-33), run like a shopper: menus, search, filters, product pages, Ring Builder both ways and Diamond Search, each flow ending in the cart. Manual / skipped cases show their reason. Steps over 3 s are under Performance concerns.', 'The daily test cases have not been run yet. On the run page choose <b>Full report</b> (or run <code>npm run qa:tracker</code>).');
+
 var start = (location.hash || '').slice(1);
-show(TABS.some(function(t){ return t[0]===start; }) ? start : 'summary');
+show(TABS.some(function(t){ return t[0]===start; }) ? start : TABS[0][0]);
 window.addEventListener('hashchange', function(){ var h = (location.hash || '').slice(1); if (TABS.some(function(t){ return t[0]===h; })) show(h); });
 })();
 </script>

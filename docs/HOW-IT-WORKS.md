@@ -17,7 +17,7 @@ This page explains **what the tool covers**, **how each check works** and **how 
 | **Product / detail pages** | Shopify products, the VDB ring configurator, and Ring Builder setting and stone pages. Up to two links per detail page are followed, for example "Select Setting". |
 | **Images** | Every image on every tested page, plus mega-menu icons of any size |
 | **Page speed** | Homepage and every tested page |
-| **Journeys** | Header search (a word with results, a word with none), two diamond searches in one visit (do filters leak from one to the next?), the scroll popup, every slider's arrows, dots and autoplay |
+| **Journeys** | The scroll popup, every slider's arrows, dots and autoplay. (Header search and "two diamond searches in one visit" were removed: the store's search suggests products on purpose, remembering filters is how its search works, and header search is covered by test cases TC-04 and TC-05.) |
 
 **Not covered:**
 
@@ -240,3 +240,99 @@ During the parallel run, times are inflated, so they are marked **(busy)**. Page
   - keeps finished results, including failures, in the report;
   - re-tries "Couldn't verify" cases.
 - `--retest-failed` re-runs failures after a fix. `--fresh` starts a new testing cycle.
+
+## 9. Phase 2 test cases
+
+Phase 2 runs the cases from the test case sheet ("VDB Demo Store Automation – Final Test Cases") as real shopper journeys. **Week 1** is built: 44 cases.
+
+| Area | Cases | What the test does |
+| --- | --- | --- |
+| Global search | SR-01 – SR-07 | Types in the header search, reads the suggestions panel, opens results, uses the Availability / Price / Metal Type filters and the sort menu, searches a nonsense word and special characters, closes the panel. |
+| Diamond Search | DS-01 – DS-26 | Sets each filter like a shopper (clicks shapes, drags the Color / Clarity / Cut sliders, types carat and budget), presses Search and checks **every diamond on screen** against the filter. Also sort, infinite scroll, Modify / New / Clear Search, stock number, share, the detail panel (video, certificate, Have a Question, Book an Appointment, Close) and Add to Cart. |
+| Gemstone Search | GS-01 – GS-11 | Same for gemstones: type, single/pair, shape, carat, price, ratio, lab, treatment, sort, infinite scroll, Clear Search, collapsing Search Options, detail panel and Add to Cart. |
+
+**Filter results: every value of every filter**
+
+On top of the sheet's cases, the run applies **each value of each filter on its own** and checks that every stone returned matches it. These rows have IDs starting **DSF-** (diamonds) and **GSF-** (gemstones).
+
+| Search | Filters checked, one value (or band) at a time |
+| --- | --- |
+| Diamond Search | Every shape. Every fancy colour. Color in bands of 3 (D–F, G–I, …). Clarity in pairs (FL–IF, VVS1–VVS2, …). Carat bands (0.30–0.69 … 3.00–7.00). Each Cut Grade, Polish, Symmetry and Fluorescence grade. Budget bands. Round and D–F on the Lab-Grown tab. |
+| Gemstone Search | Every gem type. Every shape. Carat bands. Price bands. Each lab. |
+| Search page (SRF-) | Every Metal Type option, plus In stock and Out of stock. Each product shown is read from the store: it must really come in that metal (one of its options), or have stock. One product per metal is also opened to see the metal on its page. |
+
+- **Where the values come from.** They are read from the page itself, so a new shape or colour added to the store is tested automatically.
+- **What each check confirms:**
+  1. The search was sent with the filter value the shopper chose.
+  2. "N Results" is above 0 and not more than without any filter.
+  3. **Every diamond returned** (the cards on screen plus all the stones the store sent for them, about 24) has that shape, colour, grade, carat or price.
+- **When nothing is in stock** for a value, the row shows *Couldn't verify (0 results)*. It is not a failure.
+
+**How a result is decided**
+
+- **What is compared.** Results are read twice: from the cards on screen (name, carat, price) and from the data the store's search service sent to the page for those same cards. A card fails if either one does not match the filter.
+- **Passed.** Everything the sheet expects happened.
+- **Failed.** The store did something different from the sheet. The reason names the cards or values that were wrong, and a screenshot is attached.
+- **Passed with warnings.** It works, but something is worth a look. For example, a filter the sheet mentions is not offered, or demo prices look unrealistic.
+- **Couldn't verify.** The test could not decide. Typical reasons:
+  - no stock matches (for example, no ruby pairs);
+  - an earlier step on the same page did not work;
+  - the page did not respond.
+
+  These are not counted as failures.
+
+**What is never done**
+
+- No form is submitted (contact, question, appointment, share, newsletter).
+- Nothing is bought.
+- *Add to Cart* uses a temporary cart that disappears with the test browser.
+
+**Running it**
+
+- **Streamlit or GitHub:** choose *Phase 2 test cases*.
+- **On your computer:** `npm run qa:phase2`.
+
+It runs separately from the link check, so the link check keeps its 20–25 minutes. A Phase 2 run shows the latest link-check results in the other tabs, and a link-check run shows the latest Phase 2 results in the Test cases tab.
+
+Screenshots of link-check failures are only in the link-check run's own report.
+
+**Changing a case**
+
+- The case wording comes from the sheet, in `src/journeys/catalog.ts`.
+- The checks are in `src/journeys/search.ts`, `diamond.ts` and `gemstone.ts`, one block per case ID.
+
+## 10. Daily monitoring tracker (TC-01 to TC-33)
+
+The tracker sheet's cases run after the link check, and both go into **one main report**.
+
+- **Automatically:** every day at **10:00 and 17:00 India time** (GitHub, `full-report`). GitHub may start a scheduled run a few minutes late when it is busy.
+- **Streamlit:** choose *Full report* (or *Test cases only*).
+- **GitHub:** choose `full-report` (or `tracker-tests` for the test cases alone).
+- **On your computer:** `npm run qa -- --fresh` then `npm run qa:tracker`.
+
+Four cases are listed as **Manual testing**:
+
+- TC-19, because the quiz is disabled on the store.
+- TC-26 (checkout), TC-29 (contact form) and TC-30 (newsletter), because they would submit real data.
+
+**When the store is slow or busy:** if a page answers "too many requests" (429) or does not answer, the test waits 15 s, 30 s, then 45 s and tries again, instead of giving up. Searches wait up to 45 s for results, and the 3D model up to 90 s (the test browser has no graphics card, so taking a picture of a 3D view alone takes about 25 s; that time is not counted as loading). Steps that took **more than 3 s** are listed under **Performance concerns**, a filter button next to Skipped in the Daily tracker tab. Each row gives the test case, its result, what was slow (page load, results shown or 3D model), the address, the time and any waiting because the store was busy.
+
+| Area | Cases | Flow checked |
+| --- | --- | --- |
+| Home & menus | TC-01, 02, 03, 31, 33 | Load time, hero, carousels, footer and broken images. Every mega menu opens with links. One link per menu column opens a real page. About and policy pages, FAQ answers expand, social icons open in a new tab. The header and footer "Create Ring with Natural" links land on the same page. |
+| Search & shop | TC-04, 05, 21–25 | Type "halo ring", pick the matching suggestion and press Enter. The results must be halo rings, every card must show the product's own picture, and the product opened must show its own picture. "xyz123" shows the no-results message. Collections show image, name and the correct "From" price. The collection metal filter is checked on every product's options, plus price sort. Product page: each option change shows that option's price and image. Sold-out band cannot be added. Cart: add, quantity 2 (totals update), remove, then "Your cart is empty". |
+| Diamond Search | TC-06–12 | Menu → Search Diamonds → results. Oval / 1–2 ct / G–H / VS1–VS2 / price, with every diamond checked. Sort options do not overlap, price order is correct, scrolling loads more. Detail page contents. Lab-grown search and its filters. Every shape shortcut and every coloured-diamond menu link shows only that shape or colour. |
+| Ring Builder | TC-13–17 | Gemstones load with images and prices. Stone first: stone → setting (must support the stone's shape) → metal and ring size → completed ring (subtotal = stone + setting) → **Add to cart** (both parts, linked, correct total). Lab-grown and gemstone starts keep the stone. Setting first: setting → only compatible stones offered → stone → completed ring (ring size kept; some settings use mm sizes like 6.0) → **Add to cart**. The cart is read before and after the click, so only the lines this click added count: both parts, linked as one ring, the same ring size, and a total equal to the subtotal. |
+| 3D, configurators | TC-18, 20 | The 3D model renders (waits up to 90 s), rotates when dragged, and updates on metal and shape changes. TC-20 goes like a shopper: homepage › hover Fine Jewelry › click Configure Rings, and waits up to 45 s for the products (no scrolling to the footer). On the first product every option section (Shape, Size, Head / Shank Metal Color …) is changed: the stock number must change for every change; the picture must change with shape and metal colour; the price must change with a different metal (14K → 18K). Open 3D 360° must draw the ring. |
+| Phone | TC-32 | On a 390 px screen: pages fit (no sideways scroll), the menu opens, Diamond Search shows results, product to cart works. |
+
+**Output**
+
+- The **Test cases** tab of the main report, next to Images. Failed cases are listed first, then passed with warnings, couldn't verify, passed and skipped. The Summary tab also shows the test-case counts, and every failed test case under *What needs attention*.
+- A new file, `daily-tracker-results.csv`, with one row per TC: test case, steps, expected result, **Result** (Passed / Passed with warnings / Failed / Couldn't verify / Manual), what happened, reason, time tested (India time) and screenshot.
+- It is a separate file. The tool never opens or changes your tracker sheet.
+
+**One main report.** A full run gives the tabs Summary, Homepage & speed, Deeplinks, Images and **Test cases** (with a **Performance concerns** filter next to Skipped). A run of the test cases alone shows only its own **Daily tracker** tab; a run of the links alone shows only the four link tabs. In every *All* list (test cases, deeplinks, images), failures come first.
+
+- **TC-24:** when no wedding band is sold out, it is shown as **Skipped** with that reason.
+- **TC-25:** when the cart says "Only 1 item was added … due to availability", that is the correct behaviour, so it **passes**.
