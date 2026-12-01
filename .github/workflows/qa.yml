@@ -1,5 +1,5 @@
 name: Website QA
-run-name: "Website QA (${{ inputs.mode || 'weekly new cycle' }})"
+run-name: "Website QA (${{ inputs.mode || 'daily full report' }})"
 
 on:
   workflow_dispatch:
@@ -8,17 +8,27 @@ on:
         description: 'What to run'
         type: choice
         options:
-          - new-cycle
-          - continue
-          - retest-failed
-        default: new-cycle
+          - full-report     # one main report: link check (Phase 1) + daily test cases TC-01 … TC-33 (Phase 2)
+          - new-cycle       # link check only, from scratch
+          - continue        # link check only: finish what the previous run did not reach
+          - retest-failed   # link check only: re-run the failures (after a fix)
+          - tracker-tests   # daily test cases only (flows to cart, no checkout)
+        default: full-report
   schedule:
-    - cron: '17 2 * * 1'
+    # times are UTC: 04:30 UTC = 10:00 India time, 11:30 UTC = 17:00 India time.
+    # GitHub may start scheduled runs a few minutes late when it is busy.
+    - cron: '30 4 * * *'
+    - cron: '30 11 * * *'
+
+# never run two at once (they share the saved progress)
+concurrency:
+  group: website-qa
+  cancel-in-progress: false
 
 jobs:
   qa:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,19 +37,25 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # progress is kept between runs so "continue" and "retest-failed" pick up the previous cycle
       - uses: actions/cache@v4
         with:
           path: state
           key: qa-state-${{ github.run_id }}
           restore-keys: qa-state-
-      - name: Run QA
+      - name: Link check (Phase 1)
+        if: ${{ (inputs.mode || 'full-report') != 'tracker-tests' }}
         continue-on-error: true
         run: |
-          case "${{ inputs.mode || 'new-cycle' }}" in
-            new-cycle)     npx tsx src/run.ts --fresh ;;
-            retest-failed) npx tsx src/run.ts --retest-failed ;;
-            *)             npx tsx src/run.ts ;;
+          case "${{ inputs.mode || 'full-report' }}" in
+            full-report|new-cycle) npx tsx src/run.ts --fresh ;;
+            retest-failed)         npx tsx src/run.ts --retest-failed ;;
+            *)                     npx tsx src/run.ts ;;
           esac
+      - name: Daily test cases (Phase 2), added to the same report
+        if: ${{ always() && ((inputs.mode || 'full-report') == 'full-report' || inputs.mode == 'tracker-tests') }}
+        continue-on-error: true
+        run: npx tsx src/journeys/tracker-run.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:
