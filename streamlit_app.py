@@ -49,12 +49,12 @@ BRANCH = secret("GITHUB_BRANCH", "main")
 PASSWORD = secret("APP_PASSWORD")
 API = "https://api.github.com"
 
-RUN_CHOICES = {
-    "Test everything (new testing cycle)": "new-cycle",
-    "Continue the previous cycle (only what is not tested yet)": "continue",
-    "Re-test only the failures (after a fix)": "retest-failed",
-    "Daily tracker tests (TC-01 to TC-33: flows to cart, no checkout, ~10 min)": "tracker-tests",
-}
+# One run = the full cycle: every link (Phase 1) + daily test cases TC-01 to TC-33 (Phase 2), in one report.
+RUN_MODE = "full-report"
+RUN_NOTE = ("Runs the full cycle: all links plus test cases TC-01 to TC-33, in one report. "
+            "It also runs by itself every day at 10:00 and 17:00 IST, and the report is emailed when it is ready. "
+            "It takes about 45 minutes; you can close this page, the test keeps running on GitHub.")
+
 
 # ------------------------------------------------------------------ access
 if PASSWORD:
@@ -110,9 +110,17 @@ def show_report(files: dict[str, bytes], label: str, zip_bytes: bytes | None = N
         c[0].metric("Critical problems", s.get("critical", 0))
         c[1].metric("Slow pages", s.get("performance", 0))
         c[2].metric("Minor issues", s.get("minor", 0))
+        if tj:
+            cs = [x for x in tj.get("cases", []) if x.get("status") != "SKIPPED"]
+            cnt = lambda *k: sum(1 for x in cs if x.get("status") in k)
+            c = st.columns(4)
+            c[0].metric("Test cases run", len(cs))
+            c[1].metric("Test cases passed", cnt("PASS", "WARN"))
+            c[2].metric("Test cases failed", cnt("FAIL"))
+            c[3].metric("Test cases couldn't verify", cnt("BLOCKED"))
+            st.caption("Tabs below: Summary, Homepage & speed, Deeplinks, Images (links) and Test cases (TC-01 to TC-33, failed first; Performance concerns next to Skipped).")
     if s.get("pending") and res.get("view") != "tracker":
-        st.info(f"{s['pending']} links were not reached before the time limit. Start a run with "
-                "“Continue the previous cycle” to finish them; finished results are kept.")
+        st.info(f"{s['pending']} links were not reached before the 23-minute time limit, so they are not in this report.")
     d = st.columns(4)
     d[0].download_button("Download dashboard (HTML)", inline_screenshots(files["dashboard.html"].decode(), files).encode(), "dashboard.html", "text/html")
     if "deeplinks.csv" in files:
@@ -168,12 +176,11 @@ def github_mode() -> None:
         st.stop()
 
     with st.sidebar:
-        st.header("Start a test")
-        choice = st.radio("What should be tested?", list(RUN_CHOICES), index=0)
-        st.caption("A full test takes about 20–25 minutes. You can close this page; the test keeps running on GitHub.")
-        if st.button("▶ Start test", type="primary", use_container_width=True):
+        st.header("Run a test cycle")
+        st.caption(RUN_NOTE)
+        if st.button("▶ Run Cycle", type="primary", use_container_width=True):
             try:
-                gh("POST", f"/repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches", json={"ref": BRANCH, "inputs": {"mode": RUN_CHOICES[choice]}})
+                gh("POST", f"/repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches", json={"ref": BRANCH, "inputs": {"mode": RUN_MODE}})
                 st.success("Started. It appears in the list in a few seconds.")
                 time.sleep(4)
                 st.rerun()
@@ -187,7 +194,7 @@ def github_mode() -> None:
         runs = gh("GET", f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs", params={"per_page": 10}).json().get("workflow_runs", [])
         st.subheader("Test runs")
         if not runs:
-            st.info("No runs yet. Start one from the left.")
+            st.info("No runs yet. Click Run Cycle on the left.")
             return
         for r in runs:
             status = r["status"]
@@ -197,7 +204,7 @@ def github_mode() -> None:
             cols[0].markdown(f"{icon} **{r.get('display_title') or r['name']}**  \n<small>{ago(started)} · run #{r['run_number']}</small>", unsafe_allow_html=True)
             if status != "completed":
                 mins = (datetime.now(timezone.utc) - datetime.fromisoformat(started.replace("Z", "+00:00"))).total_seconds() / 60
-                cols[1].progress(min(mins / 25, 0.99), text=f"{mins:.0f} of ~25 min")
+                cols[1].progress(min(mins / 45, 0.99), text=f"{mins:.0f} of ~45 min")
             else:
                 cols[1].write(r.get("conclusion", "").replace("_", " "))
             cols[2].link_button("Open on GitHub", r["html_url"])
@@ -242,20 +249,18 @@ def running_pid() -> int | None:
 
 def local_mode() -> None:
     with st.sidebar:
-        st.header("Start a test")
-        choice = st.radio("What should be tested?", list(RUN_CHOICES), index=0)
+        st.header("Run a test cycle")
+        st.caption(RUN_NOTE)
         busy = running_pid()
-        if st.button("▶ Start test", type="primary", use_container_width=True, disabled=bool(busy)):
-            mode = RUN_CHOICES[choice]
-            script = {"phase2-tests": "src/journeys/run.ts", "tracker-tests": "src/journeys/tracker-run.ts"}.get(mode, "src/run.ts")
-            args = {"new-cycle": ["--fresh"], "continue": [], "retest-failed": ["--retest-failed"], "phase2-tests": [], "tracker-tests": []}[mode]
+        if st.button("▶ Run Cycle", type="primary", use_container_width=True, disabled=bool(busy)):
+            cmd = "npx tsx src/run.ts --fresh; npx tsx src/journeys/tracker-run.ts"
             LOG.parent.mkdir(parents=True, exist_ok=True)
             with open(LOG, "w") as log:
-                p = subprocess.Popen(["npx", "tsx", script, *args], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                p = subprocess.Popen(["bash", "-c", cmd], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             PIDFILE.write_text(str(p.pid))
             st.rerun()
         if busy and st.button("■ Stop", use_container_width=True):
-            os.kill(busy, 2)  # Ctrl+C: finishes current tests and writes the report
+            os.killpg(busy, 2)  # Ctrl+C to the whole run: finishes current tests and writes the report
 
     @st.fragment(run_every=10)
     def live() -> None:
