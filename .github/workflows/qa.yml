@@ -29,6 +29,8 @@ jobs:
   qa:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      HAS_SMTP: ${{ secrets.SMTP_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -62,3 +64,29 @@ jobs:
           name: qa-report
           path: reports/latest
           retention-days: 30
+      # emails the summary + dashboard when the report is ready (skipped until the SMTP secrets are added)
+      - name: Build the email
+        id: mail
+        if: ${{ always() && env.HAS_SMTP == 'true' }}
+        env:
+          TRIGGER: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          APP_URL: https://vdb-website-check.streamlit.app/
+        run: |
+          npx tsx src/email.ts reports/latest reports/email
+          echo "subject=$(cat reports/email/subject.txt)" >> "$GITHUB_OUTPUT"
+      - name: Email the report
+        if: ${{ always() && steps.mail.outcome == 'success' }}
+        continue-on-error: true
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: ${{ secrets.SMTP_SERVER || 'smtp.gmail.com' }}
+          server_port: ${{ secrets.SMTP_PORT || '465' }}
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          from: VDB Website QA <${{ secrets.SMTP_USERNAME }}>
+          to: bhavya@vdbapp.com,abhinav@vdbapp.com
+          subject: ${{ steps.mail.outputs.subject }}
+          html_body: file://reports/email/body.html
+          attachments: reports/email/attach/*
