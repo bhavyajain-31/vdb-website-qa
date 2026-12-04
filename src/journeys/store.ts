@@ -24,7 +24,3 @@ export function saveLastReport(cfg: Config, r: RunReport) {
   fs.mkdirSync(path.dirname(lastReportFile(cfg)), { recursive: true });
   fs.writeFileSync(lastReportFile(cfg), JSON.stringify(rest));
 }
-
-export function loadLastReport(cfg: Config): RunReport | undefined {
-  try { return JSON.parse(fs.readFileSync(lastReportFile(cfg), 'utf8')); } catch { return undefined; }
-}

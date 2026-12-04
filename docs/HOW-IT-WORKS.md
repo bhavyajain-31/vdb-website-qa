@@ -17,7 +17,7 @@ This page explains **what the tool covers**, **how each check works** and **how 
 | **Product / detail pages** | Shopify products, the VDB ring configurator, and Ring Builder setting and stone pages. Up to two links per detail page are followed, for example "Select Setting". |
 | **Images** | Every image on every tested page, plus mega-menu icons of any size |
 | **Page speed** | Homepage and every tested page |
-| **Journeys** | The scroll popup, every slider's arrows, dots and autoplay. (Header search and "two diamond searches in one visit" were removed: the store's search suggests products on purpose, remembering filters is how its search works, and header search is covered by test cases TC-04 and TC-05.) |
+| **Journeys** | Header search (a word with results, a word with none), two diamond searches in one visit (do filters leak from one to the next?), the scroll popup, every slider's arrows, dots and autoplay |
 
 **Not covered:**
 
@@ -303,12 +303,11 @@ Screenshots of link-check failures are only in the link-check run's own report.
 
 ## 10. Daily monitoring tracker (TC-01 to TC-33)
 
-The tracker sheet's cases run after the link check, and both go into **one main report**.
+The tracker sheet's cases run as one suite, separate from the link check and Phase 2.
 
-- **Automatically:** every day at **10:00 and 17:00 India time** (GitHub, `full-report`). GitHub may start a scheduled run a few minutes late when it is busy.
-- **Streamlit:** choose *Full report* (or *Test cases only*).
-- **GitHub:** choose `full-report` (or `tracker-tests` for the test cases alone).
-- **On your computer:** `npm run qa -- --fresh` then `npm run qa:tracker`.
+- **Streamlit:** choose *Daily tracker tests*.
+- **GitHub:** choose `tracker-tests`.
+- **On your computer:** `npm run qa:tracker`.
 
 Four cases are listed as **Manual testing**:
 
@@ -328,11 +327,11 @@ Four cases are listed as **Manual testing**:
 
 **Output**
 
-- The **Test cases** tab of the main report, next to Images. Failed cases are listed first, then passed with warnings, couldn't verify, passed and skipped. The Summary tab also shows the test-case counts, and every failed test case under *What needs attention*.
+- The **Daily tracker** tab in the dashboard.
 - A new file, `daily-tracker-results.csv`, with one row per TC: test case, steps, expected result, **Result** (Passed / Passed with warnings / Failed / Couldn't verify / Manual), what happened, reason, time tested (India time) and screenshot.
 - It is a separate file. The tool never opens or changes your tracker sheet.
 
-**One main report.** A full run gives the tabs Summary, Homepage & speed, Deeplinks, Images and **Test cases** (with a **Performance concerns** filter next to Skipped). A run of the test cases alone shows only its own **Daily tracker** tab; a run of the links alone shows only the four link tabs. In every *All* list (test cases, deeplinks, images), failures come first.
+**A daily tracker report stands on its own.** It has one tab, **Daily tracker** (with a **Performance concerns** filter next to Skipped), and does not include the Phase 1 tabs (Summary, Homepage & speed, Deeplinks, Images). A link-check report has only the Phase 1 tabs.
 
 - **TC-24:** when no wedding band is sold out, it is shown as **Skipped** with that reason.
 - **TC-25:** when the cart says "Only 1 item was added … due to availability", that is the correct behaviour, so it **passes**.

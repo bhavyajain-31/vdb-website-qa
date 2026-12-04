@@ -152,7 +152,7 @@ The dashboard has four tabs.
 - The slowest pages.
 - A sortable table of the load time of every page.
 - Every homepage link, slider, CTA and button: what it should open, and what clicking it actually opened.
-- Menus, sliders and the popup as component checks.
+- Menus, sliders, the popup and header search as component checks.
 
 Every row has a **position**: where the link sits on the page, for example *Mega menu › Engagement Rings › Shop By Metal*, *Homepage › Hero slideshow › Mini slider › Slide 2 of 6*, or *Footer › Diamonds*. Each visible place is listed and clicked separately, even when several places open the same URL. The page behind that URL is tested once, and its result is shown for every place. The **Mega menu icons & images** table checks every icon in every open menu panel, at any size.
 
@@ -241,6 +241,6 @@ The "title matches product data" check compares the shape in the title with the 
 - **Wording.** Plain-language texts, severities and suggested fixes are in `src/severity.ts`.
 - **Updating Playwright.** Run `npm install playwright@latest && npm run setup`.
 - **Type check:** `npm run typecheck`.
-- **CI.** `.github/workflows/qa.yml` runs the full report (links + daily test cases) every day at 10:00 and 17:00 India time and on demand, and uploads the report as a build artifact.
+- **CI.** `.github/workflows/qa.yml` runs weekly and on demand, and uploads the report as a build artifact.
 
 `reports/` and `state/` are git-ignored. Each machine keeps its own progress.

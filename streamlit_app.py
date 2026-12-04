@@ -50,11 +50,10 @@ PASSWORD = secret("APP_PASSWORD")
 API = "https://api.github.com"
 
 RUN_CHOICES = {
-    "Full report: all links + daily test cases (runs by itself at 10:00 and 17:00 IST)": "full-report",
-    "Links only: test everything (new testing cycle)": "new-cycle",
-    "Links only: continue the previous cycle (only what is not tested yet)": "continue",
-    "Links only: re-test the failures (after a fix)": "retest-failed",
-    "Test cases only (TC-01 to TC-33: flows to cart, no checkout)": "tracker-tests",
+    "Test everything (new testing cycle)": "new-cycle",
+    "Continue the previous cycle (only what is not tested yet)": "continue",
+    "Re-test only the failures (after a fix)": "retest-failed",
+    "Daily tracker tests (TC-01 to TC-33: flows to cart, no checkout, ~10 min)": "tracker-tests",
 }
 
 # ------------------------------------------------------------------ access
@@ -111,15 +110,6 @@ def show_report(files: dict[str, bytes], label: str, zip_bytes: bytes | None = N
         c[0].metric("Critical problems", s.get("critical", 0))
         c[1].metric("Slow pages", s.get("performance", 0))
         c[2].metric("Minor issues", s.get("minor", 0))
-        if tj:
-            cs = [x for x in tj.get("cases", []) if x.get("status") != "SKIPPED"]
-            cnt = lambda *k: sum(1 for x in cs if x.get("status") in k)
-            c = st.columns(4)
-            c[0].metric("Test cases run", len(cs))
-            c[1].metric("Test cases passed", cnt("PASS", "WARN"))
-            c[2].metric("Test cases failed", cnt("FAIL"))
-            c[3].metric("Test cases couldn't verify", cnt("BLOCKED"))
-            st.caption("Tabs below: Summary, Homepage & speed, Deeplinks, Images (links) and Test cases (TC-01 to TC-33, failed first; Performance concerns next to Skipped).")
     if s.get("pending") and res.get("view") != "tracker":
         st.info(f"{s['pending']} links were not reached before the time limit. Start a run with "
                 "“Continue the previous cycle” to finish them; finished results are kept.")
@@ -257,20 +247,15 @@ def local_mode() -> None:
         busy = running_pid()
         if st.button("▶ Start test", type="primary", use_container_width=True, disabled=bool(busy)):
             mode = RUN_CHOICES[choice]
-            cmd = {
-                "full-report": "npx tsx src/run.ts --fresh; npx tsx src/journeys/tracker-run.ts",
-                "new-cycle": "npx tsx src/run.ts --fresh",
-                "continue": "npx tsx src/run.ts",
-                "retest-failed": "npx tsx src/run.ts --retest-failed",
-                "tracker-tests": "npx tsx src/journeys/tracker-run.ts",
-            }[mode]
+            script = {"phase2-tests": "src/journeys/run.ts", "tracker-tests": "src/journeys/tracker-run.ts"}.get(mode, "src/run.ts")
+            args = {"new-cycle": ["--fresh"], "continue": [], "retest-failed": ["--retest-failed"], "phase2-tests": [], "tracker-tests": []}[mode]
             LOG.parent.mkdir(parents=True, exist_ok=True)
             with open(LOG, "w") as log:
-                p = subprocess.Popen(["bash", "-c", cmd], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                p = subprocess.Popen(["npx", "tsx", script, *args], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             PIDFILE.write_text(str(p.pid))
             st.rerun()
         if busy and st.button("■ Stop", use_container_width=True):
-            os.killpg(busy, 2)  # Ctrl+C to the whole run: finishes current tests and writes the report
+            os.kill(busy, 2)  # Ctrl+C: finishes current tests and writes the report
 
     @st.fragment(run_every=10)
     def live() -> None:

@@ -9,7 +9,7 @@ import { writeReports } from '../report.js';
 import type { RunReport } from '../types.js';
 import { PERF, Suite } from './harness.js';
 import type { CaseResult, JourneyReport } from './types.js';
-import { loadLastReport, loadTracker, trackerFile } from './store.js';
+import { loadTracker, trackerFile } from './store.js';
 import { TRACKER } from './tracker-catalog.js';
 import { defineTracker, trackerDiamonds, trackerHome, trackerMobile, trackerSettingFirst, trackerShop, trackerStoneFirst, TRACKER_GROUPS } from './tracker.js';
 
@@ -66,17 +66,8 @@ async function main() {
   fs.mkdirSync(path.dirname(trackerFile(cfg)), { recursive: true });
   fs.writeFileSync(trackerFile(cfg), JSON.stringify(jr, null, 1));
 
-  // One main report: when the link check (Phase 1) ran just before in this same run (its report is in the
-  // same folder, with its screenshots), the test cases are added to it as the "Test cases" tab.
-  // Otherwise (tracker run on its own) the report shows only the test cases.
-  const links = loadLastReport(cfg);
-  const sameRun = (() => {
-    try { return !!links && JSON.parse(fs.readFileSync(path.join(cfg.outDir, 'results.json'), 'utf8')).runId === links.runId; } catch { return false; }
-  })();
-  const report: RunReport = links && sameRun
-    ? { ...links, view: 'links', tracker: jr }
-    : { baseUrl: cfg.baseUrl, cycleId: '–', runId: startedAt, startedAt, finishedAt: jr.finishedAt, durationMs: jr.durationMs, config: {}, runs: [], links: [], placements: [], deadClickables: [], scenarios: [], homePerf: [], homeImages: [], view: 'tracker', tracker: jr };
-  if (report.view === 'links') console.log('Adding the test cases to the link-check report of this run (one main report).');
+  // a daily tracker report stands on its own: no Phase 1 (link check) tabs
+  const report: RunReport = { baseUrl: cfg.baseUrl, cycleId: '–', runId: startedAt, startedAt, finishedAt: jr.finishedAt, durationMs: jr.durationMs, config: {}, runs: [], links: [], placements: [], deadClickables: [], scenarios: [], homePerf: [], homeImages: [], view: 'tracker', tracker: jr };
   const out = writeReports(report, cfg);
   const csv = trackerCsv(jr);
   fs.writeFileSync(path.join(cfg.outDir, csv.name), csv.text);
@@ -85,7 +76,7 @@ async function main() {
   const ran = cases.filter(c => c.status !== 'SKIPPED');
   const by = (s: string) => ran.filter(r => r.status === s).length;
   console.log(`\nFinished in ${((Date.now() - t0) / 60000).toFixed(1)} min. Pass ${by('PASS') + by('WARN')} · Fail ${by('FAIL')} · Blocked ${by('BLOCKED')} · Manual ${cases.length - ran.length}`);
-  console.log(`Dashboard: ${out.html} (tab "${report.view === 'links' ? 'Test cases' : 'Daily tracker'}"); results CSV: ${path.join(cfg.outDir, csv.name)}`);
+  console.log(`Dashboard: ${out.html} (tab "Daily tracker"); results CSV: ${path.join(cfg.outDir, csv.name)}`);
   process.exitCode = by('FAIL') ? 1 : 0;
 }
 
