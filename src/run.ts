@@ -8,7 +8,7 @@
  *      - deeplink tests (each link opened directly in a fresh session); listing pages add their product
  *        cards as new tasks, already click-tested on the listing page
  *    New tasks stop starting when the time budget is reached; the rest is PENDING for the next run.
- * 4. Session and header-search scenarios, then the report.
+ * 4. The report (the daily test cases are added to it by src/journeys/tracker-run.ts in a full run).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +23,6 @@ import { seedRefreshSlots, validateLink } from './validate.js';
 import { waitForContent } from './content.js';
 import { rate } from './perf.js';
 import { measurePerf } from './perf.js';
-import { searchScenarios, sessionCarryOver } from './scenarios.js';
 import { loadState, needsRun, saveState, type State } from './state.js';
 import { pageStatus } from './content.js';
 import { assemble, assemblePlacement } from './results.js';
@@ -291,15 +290,11 @@ async function main() {
     }
     void rate;
 
-    // ---- scenarios (once per cycle unless they could not run)
+    // header search and "filters across searches" checks were removed from Phase 1:
+    // the store's search suggests products on purpose, remembering filters is how its search works,
+    // and header search is covered by the daily test cases (TC-04, TC-05)
     const linksNow = () => inv.all().map(l => assemble(l, st.validations[l.key], clickFor(st, l), runId, overCap.has(l.key)));
-    if (!interrupted && Date.now() - t0 < budgetMs) {
-      const need = (id: string) => needsRun(st.scenarios[id]?.status, 0, cfg);
-      const jobs: Promise<void>[] = [];
-      if (need('SEARCH-1') || need('SEARCH-2')) jobs.push(searchScenarios(browser, cfg).then(r => { for (const s of r) st.scenarios[s.id] = { ...s, runId }; }));
-      if (need('SESSION-1')) jobs.push(sessionCarryOver(browser, cfg, linksNow()).then(r => { for (const s of r) st.scenarios[s.id] = { ...s, runId }; }));
-      if (jobs.length) { console.log('[scenarios] header search, filters across searches'); await Promise.all(jobs); }
-    }
+    for (const id of Object.keys(st.scenarios)) if (/^(SEARCH|SESSION)-/.test(id)) delete st.scenarios[id];
 
     // ---- report
     const links: LinkResult[] = linksNow();
