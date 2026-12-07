@@ -82,7 +82,7 @@ jobs:
           username: ${{ secrets.SMTP_USERNAME }}
           password: ${{ secrets.SMTP_PASSWORD }}
           from: VDB Website QA <${{ secrets.SMTP_USERNAME }}>
-          to: bhavya@vdbapp.com,abhinav@vdbapp.com
+          to: bhavya@vdbapp.com,abhinav@vdbapp.com,aparna@vdbapp.com
           subject: ${{ steps.mail.outputs.subject }}
           html_body: file://reports/email/body.html
           attachments: reports/email/attach/*
