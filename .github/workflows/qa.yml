@@ -14,11 +14,7 @@ on:
           - retest-failed   # link check only: re-run the failures (after a fix)
           - tracker-tests   # daily test cases only (flows to cart, no checkout)
         default: full-report
-  schedule:
-    # times are UTC: 04:30 UTC = 10:00 India time, 11:30 UTC = 17:00 India time.
-    # GitHub may start scheduled runs a few minutes late when it is busy.
-    - cron: '30 4 * * *'
-    - cron: '30 11 * * *'
+  
 
 # never run two at once (they share the saved progress)
 concurrency:
