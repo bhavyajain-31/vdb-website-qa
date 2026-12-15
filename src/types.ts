@@ -303,4 +303,6 @@ export interface RunReport {
   view?: 'links' | 'tracker';
   /** Daily monitoring tracker (latest run of npm run qa:tracker). */
   tracker?: import('./journeys/types.js').JourneyReport;
+  /** Phase 3: Demo Store E2E test cases (latest run of src/e2e/run.ts). */
+  e2e?: import('./journeys/types.js').JourneyReport;
 }

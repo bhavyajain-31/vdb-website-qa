@@ -224,5 +224,6 @@ export async function setSlider(page: Page, cls: string, from: string, to: strin
     await page.waitForTimeout(400);
     v = (await geo())!.value;
   }
-  if (v !== `${from},${to}`) throw new StepError(`Could not set the ${label} slider to ${from} – ${to} (it shows ${v || 'nothing'})`);
+  // a range set to one value (e.g. Excellent – Excellent) reads back as that single value
+  if (v !== `${from},${to}` && !(from === to && v === from)) throw new StepError(`Could not set the ${label} slider to ${from} – ${to} (it shows ${v || 'nothing'})`);
 }

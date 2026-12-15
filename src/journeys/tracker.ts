@@ -9,11 +9,11 @@ import { GS } from './gemstone.js';
 import { afterChange, facetOptions, loadAllImages, openSearch, productData, products, submitSearch, tickOption } from './search.js';
 import { TRACKER } from './tracker-catalog.js';
 
-const RB = 'apps/ring-creator/';
-const post = (r: Response) => r.request().postData() ?? '';
-const nf = (x: number | undefined) => x == null ? '?' : x.toLocaleString('en-US');
+export const RB = 'apps/ring-creator/';
+export const post = (r: Response) => r.request().postData() ?? '';
+export const nf = (x: number | undefined) => x == null ? '?' : x.toLocaleString('en-US');
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
-const sameShape = (a?: string | null, b?: string | null) => { const x = norm(a ?? ''), y = norm(b ?? ''); return !!x && !!y && (x === y || x.startsWith(y.slice(0, 4)) || y.startsWith(x.slice(0, 4))); };
+export const sameShape = (a?: string | null, b?: string | null) => { const x = norm(a ?? ''), y = norm(b ?? ''); return !!x && !!y && (x === y || x.startsWith(y.slice(0, 4)) || y.startsWith(x.slice(0, 4))); };
 
 /** Registers the tracker rows so results carry the sheet's wording. */
 export function defineTracker(suite: Suite) {
@@ -27,7 +27,7 @@ export function defineTracker(suite: Suite) {
  * Opens a page like a shopper. The store is sometimes slow or answers "too many requests" (429):
  * then the test waits (15 s, 30 s, 45 s) and tries again instead of giving up, and the wait is recorded.
  */
-async function open(page: Page, cfg: Config, url: string, c?: Case, what = 'the page') {
+export async function open(page: Page, cfg: Config, url: string, c?: Case, what = 'the page') {
   c?.step(`Open ${what}`);
   const full = url.startsWith('http') ? url : cfg.baseUrl + url;
   let waited = 0, last: { status?: number; error?: string } = {};
@@ -53,7 +53,7 @@ async function open(page: Page, cfg: Config, url: string, c?: Case, what = 'the 
 }
 
 /** Picks a ring size from whichever size dropdown the page has (US sizes or mm sizes), like a shopper. */
-async function chooseSize(page: Page, c: Case, want: number): Promise<string> {
+export async function chooseSize(page: Page, c: Case, want: number): Promise<string> {
   c.step(`Choose ring size ${want}`);
   const picked = await page.evaluate((want) => {
     const sels = [...document.querySelectorAll('select')] as HTMLSelectElement[];
@@ -75,7 +75,7 @@ async function chooseSize(page: Page, c: Case, want: number): Promise<string> {
 }
 
 /** The ring size currently selected, read from the same dropdown chooseSize uses (US sizes, or mm sizes such as "6.0" on some settings). */
-async function sizeShown(page: Page): Promise<string> {
+export async function sizeShown(page: Page): Promise<string> {
   return page.evaluate(() => {
     const sels = [...document.querySelectorAll('select')] as HTMLSelectElement[];
     const s = sels.find(x => /size/i.test(x.id + ' ' + x.name + ' ' + x.className) && x.offsetWidth > 0)
@@ -84,23 +84,23 @@ async function sizeShown(page: Page): Promise<string> {
   });
 }
 
-async function mainText(page: Page) { return (await page.locator('#MainContent').innerText().catch(() => '')).replace(/\s+/g, ' ').trim(); }
+export async function mainText(page: Page) { return (await page.locator('#MainContent').innerText().catch(() => '')).replace(/\s+/g, ' ').trim(); }
 
 /** Header links, read once from the homepage (label + absolute URL). */
-async function headerLinks(page: Page, cfg: Config): Promise<{ label: string; href: string }[]> {
+export async function headerLinks(page: Page, cfg: Config): Promise<{ label: string; href: string }[]> {
   if (!page.url().startsWith(cfg.baseUrl) || new URL(page.url()).pathname !== '/') await open(page, cfg, cfg.baseUrl);
   return page.$$eval('header a[href]', as => as.map(a => ({ label: (a.textContent ?? '').replace(/\s+/g, ' ').trim(), href: (a as HTMLAnchorElement).href })).filter(x => x.label && x.href));
 }
 
 /** Ring Builder list rows the store sent (stones, settings or gemstones). */
-async function rbRows(r: Response | null): Promise<any[]> {
+export async function rbRows(r: Response | null): Promise<any[]> {
   if (!r) return [];
   try { const j = await r.json(); const m = typeof j.main_data === 'string' ? JSON.parse(j.main_data) : j.main_data; const b = m?.response?.body; return b?.diamonds ?? b?.jewelry ?? b?.gemstones ?? []; } catch { return []; }
 }
-const isRbList = (kind: 'stone' | 'setting') => (r: Response) => new RegExp(`rb-${kind}-list\\.php`).test(r.url()) && !/only_count_fetch/.test(post(r));
+export const isRbList = (kind: 'stone' | 'setting') => (r: Response) => new RegExp(`rb-${kind}-list\\.php`).test(r.url()) && !/only_count_fetch/.test(post(r));
 
 /** Opens a Ring Builder list and returns the rows the store sent for it. */
-async function rbList(page: Page, cfg: Config, url: string, kind: 'stone' | 'setting', c: Case, what: string) {
+export async function rbList(page: Page, cfg: Config, url: string, kind: 'stone' | 'setting', c: Case, what: string) {
   const wait = page.waitForResponse(isRbList(kind), { timeout: 45_000 }).catch(() => null);
   const t0 = Date.now();
   await open(page, cfg, url, c, what);
@@ -112,10 +112,10 @@ async function rbList(page: Page, cfg: Config, url: string, kind: 'stone' | 'set
   return { rows: await rbRows(r), req: r ? post(r) : '' };
 }
 
-const visibleLinks = (page: Page, part: string) => page.$$eval(`a[href*="${part}"]`, as => as.filter(a => (a as HTMLElement).offsetWidth > 0 && (a as HTMLElement).innerText.trim()).map(a => ({ href: (a as HTMLAnchorElement).href, text: (a as HTMLElement).innerText.split('\n')[0].trim() })));
+export const visibleLinks = (page: Page, part: string) => page.$$eval(`a[href*="${part}"]`, as => as.filter(a => (a as HTMLElement).offsetWidth > 0 && (a as HTMLElement).innerText.trim()).map(a => ({ href: (a as HTMLAnchorElement).href, text: (a as HTMLElement).innerText.split('\n')[0].trim() })));
 
-interface Detail { stock?: string; title?: string; price?: number; shape?: string; shapes: string[]; button?: string }
-async function readDetail(page: Page): Promise<Detail> {
+export interface Detail { stock?: string; title?: string; price?: number; shape?: string; shapes: string[]; button?: string }
+export async function readDetail(page: Page): Promise<Detail> {
   const t = await page.locator('#MainContent').innerText().catch(() => '');
   const lines = t.split('\n').map(x => x.trim()).filter(Boolean);
   const si = lines.findIndex(l => /^Stock #/.test(l));
@@ -128,10 +128,10 @@ async function readDetail(page: Page): Promise<Detail> {
   return { stock, title, price: money(priceLine), shape: shapeIdx >= 0 ? lines[shapeIdx + 1] : shapeColon?.replace(/^Shape:\s*/i, ''), shapes };
 }
 
-async function cartJson(page: Page) {
+export async function cartJson(page: Page) {
   return page.evaluate(async () => (await fetch('/cart.js')).json()).catch(() => null) as Promise<{ item_count: number; total_price: number; items: { key: string; title: string; sku: string; quantity: number; final_line_price: number; properties: Record<string, string> | null }[] } | null>;
 }
-const lineStock = (i: { sku: string; properties: Record<string, string> | null }) => i.properties?.['_Stock #'] ?? i.properties?.['Stock No.'] ?? i.sku?.replace(/^\d{8}-/, '');
+export const lineStock = (i: { sku: string; properties: Record<string, string> | null }) => i.properties?.['_Stock #'] ?? i.properties?.['Stock No.'] ?? i.sku?.replace(/^\d{8}-/, '');
 
 // ------------------------------------------------------------------ Ring Builder flows
 
@@ -176,7 +176,7 @@ async function stoneFirst(page: Page, cfg: Config, c: Case, type: 'natural' | 'l
 }
 
 /** Clicks a metal option different from the current one; reports whether the page followed. */
-async function chooseMetal(page: Page, c: Case) {
+export async function chooseMetal(page: Page, c: Case) {
   const before = (await mainText(page)).match(/Metal Color:\s*([^|]+?)(?= Ring Size| Shape| Head| Shank|$)/)?.[1]?.trim();
   const opts = page.locator('button.vdbrb_list_item_a_metal_type_option').locator('visible=true');
   const n = await opts.count();
@@ -194,7 +194,7 @@ async function chooseMetal(page: Page, c: Case) {
 }
 
 /** On the completed-ring screen: both parts, ring size, subtotal = stone + setting. */
-async function checkReview(page: Page, c: Case, stoneStock?: string, settingStock?: string, settingTitle?: string) {
+export async function checkReview(page: Page, c: Case, stoneStock?: string, settingStock?: string, settingTitle?: string) {
   const t = await mainText(page);
   c.check(/Your Completed Ring/i.test(t), 'The "Your Completed Ring" summary is not shown');
   const stocks = [...t.matchAll(/Stock # (\S+)/g)].map(m => m[1]);
@@ -210,7 +210,7 @@ async function checkReview(page: Page, c: Case, stoneStock?: string, settingStoc
 
 /** Add to Cart on the completed ring: compares the cart before and after the click, so only the lines this click added
  *  are counted; checks both parts are there, linked as one ring, with the ring size and a total equal to the subtotal. */
-async function ringToCart(page: Page, c: Case, sub?: number, wantSize?: string) {
+export async function ringToCart(page: Page, c: Case, sub?: number, wantSize?: string) {
   const shown = await sizeShown(page);
   if (!shown) {
     c.note('(No ring size was selected on the summary, so one was chosen there.)');
@@ -223,12 +223,15 @@ async function ringToCart(page: Page, c: Case, sub?: number, wantSize?: string) 
   c.step('Click Add to Cart');
   await must((await visible(page.locator('button.vdb-rc-pdp-actions__primary-btn'))).click(), 'click "Add to Cart" on the completed ring');
   await page.waitForURL(/\/cart/, { timeout: 25_000 }).catch(() => {});
-  // wait until the cart actually holds the new lines (up to 15 s)
+  // wait until the cart actually holds the new lines: up to 15 s, or up to 60 s while the button still says "Adding to Cart"
+  const t0 = Date.now();
   let cart = await cartJson(page);
-  for (let k = 0; k < 10 && cart && cart.item_count <= (before?.item_count ?? 0); k++) { await page.waitForTimeout(1500); cart = await cartJson(page); }
+  const busy = () => page.locator('button.vdb-rc-pdp-actions__primary-btn').filter({ hasText: /adding/i }).count().then(n => n > 0).catch(() => false);
+  while ((!cart || cart.item_count <= (before?.item_count ?? 0)) && (Date.now() - t0 < 15_000 || (Date.now() - t0 < 60_000 && await busy()))) { await page.waitForTimeout(1500); cart = await cartJson(page); }
   if (!cart) throw new StepError('Could not read the cart');
   const added = cart.items.filter(i => (had.get(i.key) ?? 0) < i.quantity);
-  if (!c.check(added.length > 0, `Add to Cart put nothing new in the cart (cart has ${cart.item_count} item${cart.item_count === 1 ? '' : 's'})`)) return 'Cart: nothing added.';
+  const spinning = !added.length && await busy();
+  if (!c.check(added.length > 0, spinning ? `Add to Cart was still showing "Adding to Cart" after ${Math.round((Date.now() - t0) / 1000)} s and nothing reached the cart` : `Add to Cart put nothing new in the cart (cart has ${cart.item_count} item${cart.item_count === 1 ? '' : 's'})`)) return 'Cart: nothing added.';
   const lines = stocks.length ? added.filter(i => stocks.includes(lineStock(i) ?? '')) : added;
   if (stocks.length) c.check(lines.length === stocks.length, `The cart got ${lines.length} of the ${stocks.length} ring parts (${stocks.join(', ')}); added: ${added.map(l => `${l.title} (${lineStock(l)})`).join(', ')}`);
   const groups = new Set(lines.map(l => l.properties?.['_Order Group ID']).filter(Boolean));

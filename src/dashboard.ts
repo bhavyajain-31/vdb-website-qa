@@ -60,6 +60,12 @@ export function renderDashboard(r: RunReport, cfg: Config): string {
       pages: r.tracker.pages ?? [],
       perfMs: 3000,
     } : null,
+    e2: r.e2e ? {
+      phase: r.e2e.phase, at: r.e2e.startedAt, ms: r.e2e.durationMs,
+      cases: r.e2e.cases.map(c => ({ id: c.id, area: c.area, t: c.title, steps: c.steps, exp: c.expected, pr: c.priority, known: c.known, s: c.status, act: c.actual, why: c.reasons, log: c.log, url: c.url, shot: c.screenshot, at: c.testedAt, ms: c.ms })),
+      pages: r.e2e.pages ?? [],
+      perfMs: 3000,
+    } : null,
   };
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
   const logoLight = logo('VDB-MAIN-TAG.svg'), logoDark = logo('VDB-WHITE-TAG.svg');
@@ -209,6 +215,7 @@ details.tech table{font-size:12.5px;margin-top:6px;background:var(--surface)}
   <section class="tab" id="t-links" role="tabpanel"></section>
   <section class="tab" id="t-images" role="tabpanel"></section>
   <section class="tab" id="t-tracker" role="tabpanel"></section>
+  <section class="tab" id="t-e2e" role="tabpanel"></section>
 </main>
 <script type="application/json" id="qa-data">${json}</script>
 <script>
@@ -241,19 +248,23 @@ function store(k, v){ try { if (v === undefined) return JSON.parse(localStorage.
 var dur = Math.round(D.durationMs/60000*10)/10;
 var started = new Date(D.startedAt);
 var executed = D.runs.length ? D.runs[D.runs.length-1].executed : 0;
-if (D.view === 'tracker' && D.tr) {
-  var trRan = D.tr.cases.filter(function(c){ return c.s !== 'SKIPPED'; });
-  document.getElementById('meta').innerHTML = '<span>Site <b>' + e(D.base) + '</b></span><span>Daily tracker run <b>' + e(new Date(D.tr.at).toLocaleString()) + '</b></span><span>Took <b>' + (Math.round(D.tr.ms/6000)/10) + ' min</b></span>' +
-    '<span>Automated <b>' + trRan.length + '</b> · passed <b>' + trRan.filter(function(c){ return c.s==='PASS'||c.s==='WARN'; }).length + '</b> · failed <b>' + trRan.filter(function(c){ return c.s==='FAIL'; }).length + '</b> · manual / skipped <b>' + D.tr.cases.filter(function(c){ return c.s==='SKIPPED'; }).length + '</b></span>';
+if (D.view === 'tracker' && (D.tr || D.e2)) {
+  var TJ = D.tr || D.e2;
+  var trRan = TJ.cases.filter(function(c){ return c.s !== 'SKIPPED'; });
+  document.getElementById('meta').innerHTML = '<span>Site <b>' + e(D.base) + '</b></span><span>' + (D.tr ? 'Daily tracker' : 'E2E tests') + ' run <b>' + e(new Date(TJ.at).toLocaleString()) + '</b></span><span>Took <b>' + (Math.round(TJ.ms/6000)/10) + ' min</b></span>' +
+    '<span>Automated <b>' + trRan.length + '</b> · passed <b>' + trRan.filter(function(c){ return c.s==='PASS'||c.s==='WARN'; }).length + '</b> · failed <b>' + trRan.filter(function(c){ return c.s==='FAIL'; }).length + '</b> · manual / skipped <b>' + TJ.cases.filter(function(c){ return c.s==='SKIPPED'; }).length + '</b></span>' +
+    (D.tr && D.e2 ? '<span>E2E tests <b>' + D.e2.cases.filter(function(c){ return c.s==='FAIL'; }).length + ' failed</b> of ' + D.e2.cases.filter(function(c){ return c.s!=='SKIPPED'; }).length + '</span>' : '');
 } else {
 document.getElementById('meta').innerHTML = '<span>Site <b>' + e(D.base) + '</b></span><span>Run <b>' + e(started.toLocaleString()) + '</b></span><span>Took <b>' + dur + ' min</b></span>' +
-  '<span>Tested this run <b>' + executed + '</b> · kept from earlier runs <b>' + D.links.filter(function(l){return l.carried;}).length + '</b></span><span>Testing cycle <b>' + e(D.cycleId) + '</b> (run ' + D.runs.length + ')</span>';
+  '<span>Tested this run <b>' + executed + '</b> · kept from earlier runs <b>' + D.links.filter(function(l){return l.carried;}).length + '</b></span><span>Testing cycle <b>' + e(D.cycleId) + '</b> (run ' + D.runs.length + ')</span>' +
+  (D.tr ? '<span>Test cases <b>' + D.tr.cases.filter(function(c){ return c.s==='FAIL'; }).length + ' failed</b> of ' + D.tr.cases.filter(function(c){ return c.s!=='SKIPPED'; }).length + ' automated</span>' : '') +
+  (D.e2 ? '<span>E2E tests <b>' + D.e2.cases.filter(function(c){ return c.s==='FAIL'; }).length + ' failed</b> of ' + D.e2.cases.filter(function(c){ return c.s!=='SKIPPED'; }).length + '</span>' : '');
 }
 
 // ---------- tabs
-// a link-check report shows the Phase 1 tabs; a daily tracker report shows only the tracker tabs
-var TABS = D.view === 'tracker' ? [['tracker','Daily tracker']] : [['summary','Summary'],['home','Homepage & speed'],['links','Deeplinks'],['images','Images']];
-var badge = { summary: S.critical, home: (D.places.length ? D.places.filter(function(p){ return p.s==='FAIL'; }).length : D.links.filter(function(l){ return l.depth===0 && l.s==='FAIL'; }).length) + D.comps.filter(function(c){return c.s==='FAIL' && c.kind!=='copy';}).length, links: S.fail, images: D.imgTotals.failed, perf: 0, tracker: D.tr ? D.tr.cases.filter(function(c){ return c.s==='FAIL'; }).length : 0 };
+// one main report: Phase 1 tabs, plus the daily test cases (Phase 2) as the "Test cases" tab when they ran with it
+var TABS = (D.view === 'tracker' ? (D.tr ? [['tracker','Daily tracker']] : []) : [['summary','Summary'],['home','Homepage & speed'],['links','Deeplinks'],['images','Images']].concat(D.tr ? [['tracker','Test cases']] : [])).concat(D.e2 ? [['e2e','E2E tests']] : []);
+var badge = { summary: S.critical, home: (D.places.length ? D.places.filter(function(p){ return p.s==='FAIL'; }).length : D.links.filter(function(l){ return l.depth===0 && l.s==='FAIL'; }).length) + D.comps.filter(function(c){return c.s==='FAIL' && c.kind!=='copy';}).length, links: S.fail, images: D.imgTotals.failed, perf: 0, tracker: D.tr ? D.tr.cases.filter(function(c){ return c.s==='FAIL'; }).length : 0, e2e: D.e2 ? D.e2.cases.filter(function(c){ return c.s==='FAIL'; }).length : 0 };
 var tabsEl = document.getElementById('tabs');
 TABS.forEach(function(t){
   var b = document.createElement('button'); b.setAttribute('role','tab'); b.id = 'b-' + t[0];
@@ -286,6 +297,22 @@ function show(id){
   });
   h += '<div class="tile ' + (D.imgTotals.failed ? 'FAIL' : 'PASS') + '"><div class="n">' + D.imgTotals.failed + '</div><div class="l">Broken images</div><div class="h">of ' + D.imgTotals.tested + ' different images tested (' + D.imgTotals.identified + ' found)</div></div>';
   h += '</div>';
+  if (D.tr) {
+    var tc = D.tr.cases;
+    h += '<h2>Test cases (daily tracker)</h2><p class="lead">TC-01 to TC-33, run like a shopper on ' + e(new Date(D.tr.at).toLocaleString()) + '. Click a box to see those test cases.</p><div class="grid">';
+    ['FAIL','WARN','BLOCKED','PASS','SKIPPED'].forEach(function(s){
+      h += '<button class="tile ' + s + '" data-tc="' + s + '"><div class="n">' + tc.filter(function(c){ return c.s===s; }).length + '</div><div class="l">' + e(NAMES[s]) + '</div><div class="h">' + e({FAIL:'The store did not do what the test case expects.',WARN:'Works; something is worth a look.',BLOCKED:'The test could not decide; see the reason.',PASS:'Works as the test case expects.',SKIPPED:'Manual testing or nothing to test right now.'}[s]) + '</div></button>';
+    });
+    h += '</div>';
+  }
+  if (D.e2) {
+    var ec = D.e2.cases;
+    h += '<h2>E2E test cases</h2><p class="lead">Ring Creator, brands, diamond, lab-grown and gemstone search, jewelry configurator and cross-cutting checks (70 cases), with ring settings, diamonds and gemstones picked at random (none repeated within 7 days). Run ' + e(new Date(D.e2.at).toLocaleString()) + '. Click a box to see those test cases.</p><div class="grid">';
+    ['FAIL','WARN','BLOCKED','PASS','SKIPPED'].forEach(function(s){
+      h += '<button class="tile ' + s + '" data-e2="' + s + '"><div class="n">' + ec.filter(function(c){ return c.s===s; }).length + '</div><div class="l">' + e(NAMES[s]) + '</div><div class="h">' + e({FAIL:'The store did not do what the test case expects.',WARN:'Works; something is worth a look.',BLOCKED:'The test could not decide; see the reason.',PASS:'Works as the test case expects.',SKIPPED:'Not run this time; the reason is shown.'}[s]) + '</div></button>';
+    });
+    h += '</div>';
+  }
 
   // group issues by title
   var groups = {};
@@ -299,6 +326,14 @@ function show(id){
     var g = groups[t] || (groups[t] = { sev:c.sev, title:t, fix: c.kind==='session' ? 'Make the search page use the filters in its URL and ignore filters remembered from an earlier search.' : c.kind==='copy' ? 'Replace the placeholder text in the theme editor.' : 'See the Homepage & speed tab for the steps that failed.', owner: c.kind==='copy' ? 'Store admin / content' : 'Developer', items:[], explain:(c.why||[]).join(' ') });
     g.comps = (g.comps||[]).concat([c]);
   });
+  if (D.tr) {
+    var tcFail = D.tr.cases.filter(function(c){ return c.s==='FAIL'; });
+    if (tcFail.length) groups['Test case failed'] = { sev:'critical', title:'Test case failed', fix:'Open the Test cases tab for the steps, the reason and the screenshot.', owner:'Developer', items:[], explain: tcFail.length + ' daily test case' + (tcFail.length>1?'s':'') + ' did not do what the test case expects.', comps: tcFail.map(function(c){ return { name: c.id + ' ' + c.t, why: c.why }; }) };
+  }
+  if (D.e2) {
+    var e2Fail = D.e2.cases.filter(function(c){ return c.s==='FAIL'; });
+    if (e2Fail.length) groups['E2E test case failed'] = { sev:'critical', title:'E2E test case failed', fix:'Open the E2E tests tab for the steps, the reason and the screenshot.', owner:'Developer', items:[], explain: e2Fail.length + ' E2E test case' + (e2Fail.length>1?'s':'') + ' did not do what the sheet expects.', comps: e2Fail.map(function(c){ return { name: c.id + ' ' + c.t + ' (' + c.pr + ')', why: c.why }; }) };
+  }
   var dead = D.dead.filter(function(d){ return d.status==='FAIL'; });
   if (dead.length) groups['Clickable element does nothing'] = { sev:'critical', title:'Clickable element does nothing', fix:'Give the element a real link or remove it.', owner:'Store admin / content', items:[], explain: dead.length + ' element(s) look clickable but have no destination and nothing happens when clicked.', deads: dead };
   var order = {critical:0,performance:1,minor:2};
@@ -325,6 +360,8 @@ function show(id){
   }
   el.innerHTML = h;
   el.querySelectorAll('[data-go]').forEach(function(b){ b.onclick = function(){ LS.status = b.getAttribute('data-go'); renderLinks(); show('links'); window.scrollTo(0,0); }; });
+  el.querySelectorAll('[data-tc]').forEach(function(b){ b.onclick = function(){ if (CASE_FILTER.tr) CASE_FILTER.tr(b.getAttribute('data-tc')); show('tracker'); window.scrollTo(0,0); }; });
+  el.querySelectorAll('[data-e2]').forEach(function(b){ b.onclick = function(){ if (CASE_FILTER.e2) CASE_FILTER.e2(b.getAttribute('data-e2')); show('e2e'); window.scrollTo(0,0); }; });
   el.querySelectorAll('[data-link]').forEach(function(a){ a.onclick = function(ev){ ev.preventDefault(); openLink(a.getAttribute('data-link')); }; });
   function genericExplain(g){ var x = g.explain.split(/[:(]/)[0]; return x.length > 30 ? x.replace(/\\s*$/, '') + (/[.!]$/.test(x) ? '' : '.') : g.explain; }
 })();
@@ -468,7 +505,8 @@ function renderLinks(){
   var rows = base.filter(function(l){ return LS.status==='all' || l.s===LS.status; });
   var sevRank = {critical:0,performance:1,minor:2};
   var areaRank = {'Header':0,'Mega menu':1,'Homepage':2,'Footer':3,'Deeper pages':4};
-  rows.sort(function(a,b){ var x = a.issues[0] ? sevRank[a.issues[0].severity] : 9, y = b.issues[0] ? sevRank[b.issues[0].severity] : 9; return x-y || (areaRank[a.where]||5)-(areaRank[b.where]||5) || a.rid.localeCompare(b.rid); });
+  var stRank = {FAIL:0,WARN:1,BLOCKED:2,PENDING:3,PASS:4,SKIPPED:5};
+  rows.sort(function(a,b){ var r = stRank[a.s] - stRank[b.s]; if (r) return r; var x = a.issues[0] ? sevRank[a.issues[0].severity] : 9, y = b.issues[0] ? sevRank[b.issues[0].severity] : 9; return x-y || (areaRank[a.where]||5)-(areaRank[b.where]||5) || a.rid.localeCompare(b.rid); });
   document.getElementById('lfBody').innerHTML = rows.map(function(l){
     var actual = l.direct ? link(l.direct) + (l.http ? ' <span class="small">HTTP ' + l.http + '</span>' : '') : (l.click ? link(l.click) : '<span class="small">–</span>');
     if (l.count != null || l.shown != null) actual += '<div class="small">' + (l.count != null ? l.count + ' results, ' : '') + (l.shown||0) + ' shown</div>';
@@ -529,7 +567,9 @@ renderLinks();
     var base = D.images.filter(function(i){ return !IS.q || (i.src + ' ' + i.pages.join(' ')).toLowerCase().indexOf(IS.q) >= 0; });
     document.getElementById('imStatus').innerHTML = ['PASS','FAIL','BLOCKED','SKIPPED','all'].map(function(s){ var n = base.filter(function(i){ return s==='all' || i.status===s; }).length; return '<button class="chip" data-s="' + s + '" aria-pressed="' + (IS.s===s) + '">' + e(s==='all' ? 'All' : s==='PASS' ? 'Loaded OK' : s==='FAIL' ? 'Broken' : NAMES[s]) + '<span class="c">' + n + '</span></button>'; }).join('');
     document.getElementById('imStatus').querySelectorAll('button').forEach(function(b){ b.onclick = function(){ IS.s = b.getAttribute('data-s'); IS.page = 0; render(); }; });
+    var imRank = {FAIL:0,BLOCKED:1,PASS:2,SKIPPED:3};
     var rows = base.filter(function(i){ return IS.s==='all' || i.status===IS.s; });
+    if (IS.s === 'all') rows = rows.map(function(x, k){ return [x, k]; }).sort(function(a, b){ return ((imRank[a[0].status]||0) - (imRank[b[0].status]||0)) || (a[1] - b[1]); }).map(function(x){ return x[0]; });
     var pages = Math.max(1, Math.ceil(rows.length / PER)); if (IS.page >= pages) IS.page = pages-1;
     document.getElementById('imBody').innerHTML = rows.slice(IS.page*PER, IS.page*PER+PER).map(function(i){
       var prev = i.status==='PASS' && /^https?:/.test(i.src) ? '<img class="thumb" loading="lazy" src="' + e(i.src) + '" alt="">' : '<div class="thumb"></div>';
@@ -584,7 +624,8 @@ function perfHtml(J){
     }).join('') + '</tbody></table></div>';
 }
 
-// ---------- TEST CASES (Phase 2) and DAILY TRACKER — same table, two tabs
+// ---------- TEST CASES (daily tracker): in the main report as "Test cases", or on its own as "Daily tracker"
+var CASE_FILTER = {};
 function caseTab(tabId, px, J, title, lead, empty){
   var el = document.getElementById(tabId);
   if (!J) { el.innerHTML = '<h2>' + e(title) + '</h2><div class="panel empty">' + empty + '</div>'; return; }
@@ -604,6 +645,7 @@ function caseTab(tabId, px, J, title, lead, empty){
   sel.onchange = function(){ CS.area = this.value; render(); };
   document.getElementById(px + 'tcQ').oninput = function(){ CS.q = this.value.toLowerCase(); render(); };
   el.querySelectorAll('button.tile').forEach(function(b){ b.onclick = function(){ CS.s = b.getAttribute('data-go'); render(); }; });
+  CASE_FILTER[px] = function(st){ CS.s = st; render(); };
   function render(){
     var base = C.filter(function(c){ return (CS.area==='all' || c.area===CS.area) && (!CS.q || (c.id + ' ' + c.t + ' ' + c.exp + ' ' + c.act + ' ' + c.why.join(' ')).toLowerCase().indexOf(CS.q) >= 0); });
     var st = document.getElementById(px + 'tcStatus');
@@ -613,10 +655,13 @@ function caseTab(tabId, px, J, title, lead, empty){
     var perfBox = document.getElementById(px + 'tcPerf'), table = document.getElementById(px + 'tcTable');
     if (CS.s === 'PERF') { table.style.display = 'none'; perfBox.style.display = ''; perfBox.innerHTML = perfHtml(J); return; }
     table.style.display = ''; perfBox.style.display = 'none';
-    var rows = base.filter(function(c){ return CS.s==='all' || c.s===CS.s; });
+    var RANK = {FAIL:0,WARN:1,BLOCKED:2,PENDING:3,PASS:4,SKIPPED:5};
+    // failed cases first, then passed with warnings, couldn't verify, passed and skipped (sheet order inside each)
+    var rows = base.filter(function(c){ return CS.s==='all' || c.s===CS.s; }).map(function(c, i){ return [c, i]; })
+      .sort(function(a, b){ return (RANK[a[0].s] - RANK[b[0].s]) || (a[1] - b[1]); }).map(function(x){ return x[0]; });
     document.getElementById(px + 'tcBody').innerHTML = rows.map(function(c){
       var what = (c.act ? '<div>' + e(c.act) + '</div>' : '') + (c.why.length ? '<div style="color:' + (c.s==='FAIL' ? 'var(--fail)' : 'var(--muted)') + ';margin-top:4px">' + c.why.map(e).join('<br>') + '</div>' : '');
-      var row = '<tr class="row" data-id="' + e(c.id) + '"><td class="lbl" style="white-space:nowrap">' + e(c.id) + '<div class="small">' + e(c.pr) + '</div></td><td>' + pill(c.s) + '</td><td><div class="lbl">' + e(c.t) + '</div><div class="small">' + e(c.area) + '</div></td><td class="hide-s small" style="max-width:300px">' + e(c.exp) + '</td><td style="min-width:260px">' + what + (c.shot ? ' <a href="' + e(c.shot) + '" target="_blank">Screenshot</a>' : '') + '</td></tr>';
+      var row = '<tr class="row" data-id="' + e(c.id) + '"><td class="lbl" style="white-space:nowrap">' + e(c.id) + '<div class="small">' + e(c.pr) + '</div></td><td>' + pill(c.s) + '</td><td><div class="lbl">' + e(c.t) + '</div><div class="small">' + e(c.area) + '</div></td><td class="hide-s small" style="max-width:300px;white-space:pre-line">' + e(c.exp) + '</td><td style="min-width:260px">' + what + (c.shot ? ' <a href="' + e(c.shot) + '" target="_blank">Screenshot</a>' : '') + '</td></tr>';
       if (CS.open === c.id) row += '<tr class="detail"><td colspan="5"><div class="det"><div><dl>' +
         '<dt>Steps in the sheet</dt><dd style="white-space:pre-line">' + e(c.steps) + '</dd>' +
         '<dt>Expected</dt><dd>' + e(c.exp) + '</dd>' +
@@ -631,7 +676,8 @@ function caseTab(tabId, px, J, title, lead, empty){
   }
   render();
 }
-caseTab('t-tracker', 'tr', D.tr, 'Daily tracker', 'The daily monitoring tracker (TC-01 to TC-33), run like a shopper: menus, search, filters, product pages, Ring Builder both ways and Diamond Search, each flow ending in the cart. Manual / skipped cases show their reason. Steps over 3 s are under Performance concerns.', 'The daily tracker tests have not been run yet. On the run page choose <b>Daily tracker tests</b> (or run <code>npm run qa:tracker</code>).');
+caseTab('t-e2e', 'e2', D.e2, 'E2E tests', 'The Demo Store E2E test cases (RC, BR, BS, ND, LG, GS, CF, XC): each run picks ring settings from the 4 vendors (VDB, MLK, SB, ST), diamonds, lab-grown diamonds and gemstones at random, never the same one within 7 days. Severity (P1–P3) is under each ID. Checkout is opened once (XC-01) and the test stops there: no order is placed.', 'The E2E test cases have not been run yet.');
+caseTab('t-tracker', 'tr', D.tr, D.view === 'tracker' ? 'Daily tracker' : 'Test cases', 'The daily monitoring tracker (TC-01 to TC-33), run like a shopper: menus, search, filters, product pages, Ring Builder both ways and Diamond Search, each flow ending in the cart. Manual / skipped cases show their reason. Steps over 3 s are under Performance concerns.', 'The daily test cases have not been run yet. On the run page choose <b>Full report</b> (or run <code>npm run qa:tracker</code>).');
 
 var start = (location.hash || '').slice(1);
 show(TABS.some(function(t){ return t[0]===start; }) ? start : TABS[0][0]);

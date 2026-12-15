@@ -82,7 +82,7 @@ The number of parallel browser sessions is set automatically: about 1.5 per CPU 
    4. Click *Generate* and copy the token.
 2. **Deploy the page.**
    1. Go to [share.streamlit.io](https://share.streamlit.io), sign in with GitHub and click **Create app**.
-   2. Pick this repository, branch `main`, and main file `streamlit_app.py`.
+   2. Pick this repository, branch `main`, and main file `streamlit_app.py`. Under **App URL**, set the subdomain to `vdb-website-check` (gives https://vdb-website-check.streamlit.app/).
    3. Under **Advanced settings → Secrets**, paste:
 
       ```toml
@@ -96,7 +96,7 @@ The number of parallel browser sessions is set automatically: about 1.5 per CPU 
 
 **Using it**
 
-- Pick *Test everything*, *Continue the previous cycle* or *Re-test only the failures*, then click **Start test**.
+- Click **Run Cycle**. It runs the full cycle (all links + test cases TC-01 to TC-33 + the 70 E2E test cases) into one report.
 - The run list refreshes every 20 seconds and shows progress. You can close the page; the test keeps running on GitHub.
 - When it finishes, the newest report opens automatically. Older runs have a **View report** button.
 - Download buttons give the dashboard, the CSVs and the full report zip.
@@ -108,7 +108,37 @@ pip install -r requirements.txt
 QA_MODE=local streamlit run streamlit_app.py
 ```
 
-**Start test** then runs the tool on that machine and shows its live log.
+**Run Cycle** then runs the tool on that machine and shows its live log.
+
+## Phase 3: E2E test cases (70 cases)
+
+`src/e2e/` runs the 70 cases of the **Demo Store E2E Automation Test Cases** sheet (`docs/Demo Store E2E Automation Test Cases.csv`): Ring Creator (RC-01 to RC-14), brands (BR-01 to BR-06), brand style rotation (BS-01, BS-02), natural and lab-grown diamond search (ND, LG), gemstone search (GS), jewelry configurator (CF) and cross-cutting checks (XC). Each case is judged by the sheet's **Pass when** and **Fail if** columns; bugs that were fixed and come back are reported as **Failed**.
+
+- **Random picks, no repeats for 7 days.** Ring settings come from the 4 vendors: **VDB 240081, MLK 152205, SB 242111, ST 31850**. Every run picks settings, diamonds, lab-grown diamonds and gemstones at random from the live inventory and never picks the same one again within 7 days (memory: `state/e2e-picks.json`, cached between GitHub runs with the link-check progress). Each run lists what it picked in `e2e-picks.csv`.
+- **Every vendor, every run.** BR-01 to BR-04 test one random product per brand; BS-01 tests Product 1 of both styles of this run's slot for all 4 brands (slots A Halo + Solitaire, B Accented + Bezel Set, C Three Stone + Side Stone, in turn); RC-02 and XC-01 use the brand whose turn it is (VDB → MLK → SB → ST).
+- **BS-02** (full matrix, 46 products, about 90 minutes) runs once a week on Sunday's first run, or with `npm run qa:e2e:matrix`.
+- **BR-05** checks the exact brand counts in the sheet (ST 1,889 + VDB 513 + MLK 224 + SB 213 = 2,839): any inventory change is reported as a failure so it is noticed.
+- **XC-01** opens Shopify checkout and **stops there**: nothing is typed and no order is placed.
+- Results: the **E2E tests** tab of the dashboard, `e2e-results.csv` (sheet columns + result) and the email.
+
+```bash
+npm run qa:e2e                       # all 70 cases
+npx tsx src/e2e/run.ts --only '^RC-'   # only some cases (regex on IDs)
+```
+
+## Scheduled runs and email
+
+- The workflow runs by itself at **10:00 and 17:00 IST**. GitHub only runs schedules from the workflow file on the repository's **default branch**, so this code must be on `main` (Settings → General → Default branch = `main`).
+- GitHub turns schedules off in a public repository after 60 days without commits. If that happens, *Actions → Website QA → Enable workflow*.
+- When a run finishes, the summary is emailed to bhavya@vdbapp.com and abhinav@vdbapp.com, with the dashboard and CSVs attached. Add these under *Settings → Secrets and variables → Actions*:
+
+  | Secret | Value |
+  |---|---|
+  | `SMTP_USERNAME` | the sending address, e.g. qa-bot@vdbapp.com |
+  | `SMTP_PASSWORD` | for Google Workspace: an [App password](https://myaccount.google.com/apppasswords) for that account (needs 2-step verification) |
+  | `SMTP_SERVER`, `SMTP_PORT` | optional; default `smtp.gmail.com` and `465` |
+
+  Until `SMTP_PASSWORD` is set the email steps are skipped. To change recipients, edit `to:` in `.github/workflows/qa.yml`.
 
 ## 3. Configuration
 
@@ -152,7 +182,7 @@ The dashboard has four tabs.
 - The slowest pages.
 - A sortable table of the load time of every page.
 - Every homepage link, slider, CTA and button: what it should open, and what clicking it actually opened.
-- Menus, sliders, the popup and header search as component checks.
+- Menus, sliders and the popup as component checks.
 
 Every row has a **position**: where the link sits on the page, for example *Mega menu › Engagement Rings › Shop By Metal*, *Homepage › Hero slideshow › Mini slider › Slide 2 of 6*, or *Footer › Diamonds*. Each visible place is listed and clicked separately, even when several places open the same URL. The page behind that URL is tested once, and its result is shown for every place. The **Mega menu icons & images** table checks every icon in every open menu panel, at any size.
 
@@ -241,6 +271,6 @@ The "title matches product data" check compares the shape in the title with the 
 - **Wording.** Plain-language texts, severities and suggested fixes are in `src/severity.ts`.
 - **Updating Playwright.** Run `npm install playwright@latest && npm run setup`.
 - **Type check:** `npm run typecheck`.
-- **CI.** `.github/workflows/qa.yml` runs weekly and on demand, and uploads the report as a build artifact.
+- **CI.** `.github/workflows/qa.yml` runs the full report (links + daily test cases) every day at 10:00 and 17:00 India time and on demand, and uploads the report as a build artifact.
 
 `reports/` and `state/` are git-ignored. Each machine keeps its own progress.

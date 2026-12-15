@@ -17,7 +17,7 @@ This page explains **what the tool covers**, **how each check works** and **how 
 | **Product / detail pages** | Shopify products, the VDB ring configurator, and Ring Builder setting and stone pages. Up to two links per detail page are followed, for example "Select Setting". |
 | **Images** | Every image on every tested page, plus mega-menu icons of any size |
 | **Page speed** | Homepage and every tested page |
-| **Journeys** | Header search (a word with results, a word with none), two diamond searches in one visit (do filters leak from one to the next?), the scroll popup, every slider's arrows, dots and autoplay |
+| **Journeys** | The scroll popup, every slider's arrows, dots and autoplay. (Header search and "two diamond searches in one visit" were removed: the store's search suggests products on purpose, remembering filters is how its search works, and header search is covered by test cases TC-04 and TC-05.) |
 
 **Not covered:**
 
@@ -303,11 +303,12 @@ Screenshots of link-check failures are only in the link-check run's own report.
 
 ## 10. Daily monitoring tracker (TC-01 to TC-33)
 
-The tracker sheet's cases run as one suite, separate from the link check and Phase 2.
+The tracker sheet's cases run after the link check, and both go into **one main report**.
 
-- **Streamlit:** choose *Daily tracker tests*.
-- **GitHub:** choose `tracker-tests`.
-- **On your computer:** `npm run qa:tracker`.
+- **Automatically:** every day at **10:00 and 17:00 India time** (GitHub, `full-report`). GitHub may start a scheduled run a few minutes late when it is busy.
+- **Streamlit:** choose *Full report* (or *Test cases only*).
+- **GitHub:** choose `full-report` (or `tracker-tests` for the test cases alone).
+- **On your computer:** `npm run qa -- --fresh` then `npm run qa:tracker`.
 
 Four cases are listed as **Manual testing**:
 
@@ -327,11 +328,21 @@ Four cases are listed as **Manual testing**:
 
 **Output**
 
-- The **Daily tracker** tab in the dashboard.
+- The **Test cases** tab of the main report, next to Images. Failed cases are listed first, then passed with warnings, couldn't verify, passed and skipped. The Summary tab also shows the test-case counts, and every failed test case under *What needs attention*.
 - A new file, `daily-tracker-results.csv`, with one row per TC: test case, steps, expected result, **Result** (Passed / Passed with warnings / Failed / Couldn't verify / Manual), what happened, reason, time tested (India time) and screenshot.
 - It is a separate file. The tool never opens or changes your tracker sheet.
 
-**A daily tracker report stands on its own.** It has one tab, **Daily tracker** (with a **Performance concerns** filter next to Skipped), and does not include the Phase 1 tabs (Summary, Homepage & speed, Deeplinks, Images). A link-check report has only the Phase 1 tabs.
+**One main report.** A full run gives the tabs Summary, Homepage & speed, Deeplinks, Images and **Test cases** (with a **Performance concerns** filter next to Skipped). A run of the test cases alone shows only its own **Daily tracker** tab; a run of the links alone shows only the four link tabs. In every *All* list (test cases, deeplinks, images), failures come first.
 
 - **TC-24:** when no wedding band is sold out, it is shown as **Skipped** with that reason.
 - **TC-25:** when the cart says "Only 1 item was added … due to availability", that is the correct behaviour, so it **passes**.
+
+## Phase 3: E2E test cases
+
+The 70 cases of the Demo Store E2E sheet (`docs/Demo Store E2E Automation Test Cases.csv`) run after the daily test cases in the same run and appear in the **E2E tests** tab. See README → Phase 3 for the full description. In short:
+
+- **What is tested:** Ring Creator journeys both ways to the cart, change / start over / back from cart, shapes, filters and pagination; the 4 setting brands; natural and lab-grown diamond search; gemstone search; the jewelry configurator; deeplinks, page speed, media health, errors and the phone screen.
+- **Random test items:** ring settings from the 4 vendors (VDB 240081, MLK 152205, SB 242111, ST 31850), diamonds, lab-grown diamonds and gemstones are picked at random each run; none is picked again within 7 days. `e2e-picks.csv` lists what each run tested.
+- **Pass / fail:** each case uses the sheet's **Pass when** and **Fail if** columns. A fixed bug that comes back is a failure. "Proposed" speed targets (3D under 8 s, results under 5 s) are reported as warnings, with over 30 s a failure, as the sheet says.
+- **Nothing is ordered:** XC-01 opens Shopify checkout with the remaining cart items and stops there.
+- **Errors:** only errors from the store's own apps count (Ring Creator, VDB search apps, configurator); third-party scripts such as reCAPTCHA, chat or the accessibility widget are ignored.

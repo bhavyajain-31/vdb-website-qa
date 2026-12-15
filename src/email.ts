@@ -13,7 +13,7 @@ const MAX_ATTACH = 18 * 1024 * 1024; // stay well under Gmail's 25 MB limit
 
 const attachDir = path.join(outDir, 'attach');
 fs.mkdirSync(attachDir, { recursive: true });
-for (const f of ['daily-tracker-results.csv', 'deeplinks.csv']) {
+for (const f of ['daily-tracker-results.csv', 'deeplinks.csv', 'e2e-results.csv', 'e2e-picks.csv']) {
   if (fs.existsSync(path.join(dir, f))) fs.copyFileSync(path.join(dir, f), path.join(attachDir, f));
 }
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -35,8 +35,10 @@ if (!res) {
   const cases = (res.tracker?.cases ?? []).filter((c: any) => c.status !== 'SKIPPED');
   const n = (...k: string[]) => cases.filter((c: any) => k.includes(c.status)).length;
   const failedCases = cases.filter((c: any) => c.status === 'FAIL');
+  const e2e = (res.e2e?.cases ?? []).filter((c: any) => c.status !== 'SKIPPED');
+  const e2eFailed = e2e.filter((c: any) => c.status === 'FAIL');
   const linkFails = Number(s.fail ?? 0);
-  const totalFails = (res.view === 'tracker' ? 0 : linkFails) + failedCases.length;
+  const totalFails = (res.view === 'tracker' ? 0 : linkFails) + failedCases.length + e2eFailed.length;
   subject = `VDB Website QA: ${totalFails ? `${totalFails} failure${totalFails > 1 ? 's' : ''}` : 'all passed'} (${when})`;
 
   let rows = '';
@@ -53,7 +55,15 @@ if (!res) {
     ? `<h3 style="margin:20px 0 6px">Failed test cases</h3><ul style="padding-left:18px;margin:0">${failedCases.map((c: any) =>
         `<li style="margin-bottom:4px"><b>${esc(c.id)}</b> ${esc(c.title)}${c.reasons?.length ? `<br><span style="color:#555">${esc(c.reasons[0])}</span>` : ''}</li>`).join('')}</ul>`
     : '';
-  body = `<table style="border-collapse:collapse">${rows}</table>${failList}`;
+  if (e2e.length) {
+    const n2 = (...k: string[]) => e2e.filter((c: any) => k.includes(c.status)).length;
+    rows += row('E2E cases run', e2e.length) + row('E2E passed', n2('PASS', 'WARN')) + row('E2E failed', e2eFailed.length, true) + row("E2E couldn't verify", n2('BLOCKED'));
+  }
+  const e2eList = e2eFailed.length
+    ? `<h3 style="margin:20px 0 6px">Failed E2E test cases</h3><ul style="padding-left:18px;margin:0">${e2eFailed.map((c: any) =>
+        `<li style="margin-bottom:4px"><b>${esc(c.id)}</b> ${esc(c.title)} <span style="color:#555">(${esc(c.priority)})</span>${c.reasons?.length ? `<br><span style="color:#555">${esc(c.reasons[0])}</span>` : ''}</li>`).join('')}</ul>`
+    : '';
+  body = `<table style="border-collapse:collapse">${rows}</table>${failList}${e2eList}`;
 }
 
 const attached = (() => {

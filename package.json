@@ -12,7 +12,9 @@
     "setup": "playwright install chromium",
     "typecheck": "tsc -p .",
     "qa:phase2": "tsx src/journeys/run.ts",
-    "qa:tracker": "tsx src/journeys/tracker-run.ts"
+    "qa:tracker": "tsx src/journeys/tracker-run.ts",
+    "qa:e2e": "tsx src/e2e/run.ts",
+    "qa:e2e:matrix": "tsx src/e2e/run.ts --full-matrix"
   },
   "license": "UNLICENSED",
   "devDependencies": {
