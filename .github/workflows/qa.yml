@@ -8,13 +8,13 @@ on:
         description: 'What to run'
         type: choice
         options:
-          - full-report     # one main report: link check (Phase 1) + daily test cases TC-01 … TC-33 (Phase 2)
+          - full-report     # one main report: link check (Phase 1) + daily test cases TC-01 … TC-33 (Phase 2) + E2E test cases (Phase 3)
           - new-cycle       # link check only, from scratch
           - continue        # link check only: finish what the previous run did not reach
           - retest-failed   # link check only: re-run the failures (after a fix)
           - tracker-tests   # daily test cases only (flows to cart, no checkout)
+          - e2e-tests       # E2E test cases only (Phase 3: RC, BR, BS, ND, LG, GS, CF, XC)
         default: full-report
-  
 
 # never run two at once (they share the saved progress)
 concurrency:
@@ -24,7 +24,8 @@ concurrency:
 jobs:
   qa:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # link check ~25 min + daily test cases ~15 min + E2E test cases ~25 min (+ ~90 min on Sundays for the full brand-style matrix)
+    timeout-minutes: 300
     env:
       HAS_SMTP: ${{ secrets.SMTP_PASSWORD != '' }}
     steps:
@@ -42,7 +43,7 @@ jobs:
           key: qa-state-${{ github.run_id }}
           restore-keys: qa-state-
       - name: Link check (Phase 1)
-        if: ${{ (inputs.mode || 'full-report') != 'tracker-tests' }}
+        if: ${{ !contains(fromJSON('["tracker-tests","e2e-tests"]'), inputs.mode || 'full-report') }}
         continue-on-error: true
         run: |
           case "${{ inputs.mode || 'full-report' }}" in
@@ -54,6 +55,11 @@ jobs:
         if: ${{ always() && ((inputs.mode || 'full-report') == 'full-report' || inputs.mode == 'tracker-tests') }}
         continue-on-error: true
         run: npx tsx src/journeys/tracker-run.ts
+      # random ring settings (4 vendors), diamonds and gemstones; the 7-day memory is kept in state/ (cached above)
+      - name: E2E test cases (Phase 3), added to the same report
+        if: ${{ always() && ((inputs.mode || 'full-report') == 'full-report' || inputs.mode == 'e2e-tests') }}
+        continue-on-error: true
+        run: npx tsx src/e2e/run.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:
