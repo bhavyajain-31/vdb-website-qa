@@ -242,10 +242,11 @@ async function pickStoneLink(page: Page, picks: Picks, c: Case) {
  */
 async function trackerShows(page: Page, c: Case, param: string, stock: string, title: string, what: string) {
   const steps = await page.$$eval('a.vdb-rc-stepper__completed-link', as => as.filter(a => (a as HTMLElement).offsetWidth > 0).map(a => ({ href: decodeURIComponent((a as HTMLAnchorElement).href), label: ((a.closest('[class*=stepper__step]') as HTMLElement | null)?.innerText ?? '').split('\n')[0].trim() })));
-  const hit = steps.find(s => new RegExp(`[?&]${param}=${stock.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(&|$)`).test(s.href));
+  // the tracker may link the base variant of the same setting (e.g. another metal of the same style number): same family counts
+  const fam = (x: string) => x.split('-').slice(0, 2).join('-');
+  const hit = steps.find(s => { const v = new URL(s.href, 'https://x').searchParams.get(param) ?? ''; return v === stock || (!!v && fam(v) === fam(stock)); });
   if (!c.check(!!hit, `The step tracker does not show the chosen ${what} ${title} (${stock}): ${steps.length ? 'its links point elsewhere' : 'no completed step is shown'}`)) return;
-  const label = steps.map(s => s.label).find(Boolean);
-  if (label && title && !label.toLowerCase().includes(title.toLowerCase().split(' ').slice(0, 2).join(' '))) c.note(`(The step tracker names the ${what} "${label}", while its page title is "${title}".)`);
+
 }
 
 /** Checks the setting page shows what a shopper needs: stock #, price, metal, ring sizes, pictures. */
@@ -269,7 +270,7 @@ async function checkSettingPage(page: Page, c: Case, row?: SettingRow): Promise<
  * check only compatible stones are offered, pick a fresh stone, Add to Ring, check the review, Add to Cart.
  * Returns 'nostones' when the setting has no stone in stock (the caller may try another setting).
  */
-export async function settingFirst(page: Page, cfg: Config, c: Case, picks: Picks, row: SettingRow, opts: { size?: number; toCart?: boolean; extra?: (d: Detail) => Promise<void>; label?: string } = {}): Promise<RingResult | 'nostones'> {
+export async function settingFirst(page: Page, cfg: Config, c: Case, picks: Picks, row: SettingRow, opts: { size?: number; toCart?: boolean; extra?: (d: Detail) => Promise<void>; label?: string; onReview?: (r: RingResult) => void } = {}): Promise<RingResult | 'nostones'> {
   const size = opts.size ?? 7;
   await forgetFilters(page);
   await open(page, cfg, `${RB}rb-setting-details?in_journey=true&ring_stock_num=${encodeURIComponent(row.stock_num)}&ring_reference_id=${row.vendor_id}`, c, `${row.brand} setting "${row.short_title}" (${row.stock_num})`);
@@ -302,6 +303,7 @@ export async function settingFirst(page: Page, cfg: Config, c: Case, picks: Pick
   const reviewUrl = page.url();
   const r = await checkReview(page, c, stone.stock, setting.stock, setting.title);
   const res: RingResult = { setting, stone, settingRow: row, sub: r.sub, size: shown, reviewUrl, stonesOffered: stones.length };
+  opts.onReview?.(res);
   if (opts.toCart === false) return res;
   res.cart = await ringToCart(page, c, r.sub, (await sizeShown(page)) || shown);
   return res;

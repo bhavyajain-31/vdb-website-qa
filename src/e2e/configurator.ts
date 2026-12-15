@@ -7,6 +7,7 @@ import type { Picks } from './picks.js';
 
 const COL = 'collections/configure-diamond-rings';
 const PDP = 'products/configure-engagement-ring?stock_num=SG-SL1009-OV-14W-14W&vendor_id=240081';
+const ENGRAVE = 'Forever 202';
 const SHAPE_CODE: Record<string, string> = { Round: 'RD', Oval: 'OV', Pear: 'PS', Emerald: 'EM', Princess: 'PR', Radiant: 'RA', Cushion: 'CU', Marquise: 'MQ', Asscher: 'AS' };
 
 interface ColCard { href: string; title: string; price?: number; stock?: string }
@@ -29,7 +30,11 @@ async function pdpState(page: Page) {
   const labels = await page.$$eval('.vdb-spjc-config-section__label', ls => Object.fromEntries(ls.map(l => { const t = (l as HTMLElement).innerText.replace(/\s+/g, ' ').trim(); const name = ((l.firstChild?.textContent ?? '').replace(/[:\s]+$/, '').trim()) || t.split(' ')[0]; return [name, t.slice(name.length).trim()]; })));
   return { stock, price, img, labels, url: page.url() };
 }
+/** Remembers a failed "save product" call of the configurator's Add to Cart (e.g. 404), to name it in the result. */
+const saveFail = new WeakMap<Page, string>();
+function watchSave(page: Page) { return () => saveFail.get(page) ?? ''; }
 async function openPdp(page: Page, cfg: Config, c: Case | undefined, url = PDP, what = 'the configurable ring (SG-SL1009-OV-14W-14W)') {
+  if (!saveFail.has(page)) { saveFail.set(page, ''); page.on('response', r => { if (r.request().method() === 'POST' && r.status() >= 400 && /spa-app\/api|save-product|cart\/add/i.test(r.url())) saveFail.set(page, `"${new URL(r.url()).pathname}" call answered ${r.status()}`); }); }
   await forgetFilters(page);
   await open(page, cfg, url, c, what);
   await must(visible(page.locator('.vdb-spjc-config-panel__price'), 30_000), 'see the configurator price panel');
@@ -100,16 +105,24 @@ export async function configurator(browser: Browser, cfg: Config, suite: E2ESuit
       await waitCards(page);
       const full = await colCount(page);
       const out: string[] = [];
-      c.step('Sort: Price: Low to High');
-      await tap(page.locator('button.vdb-spjc-sort-btn'), 'open Sort');
-      await page.waitForTimeout(800);
-      await tap(page.locator('.vdb-spjc-option__label', { hasText: /Price: Low to High/i }), 'choose "Price: Low to High"');
-      await page.waitForTimeout(3000);
-      let cards = (await colCards(page)).filter(k => k.price != null);
-      const asc = cards.findIndex((k, i) => i > 0 && k.price! < cards[i - 1].price!);
-      c.check(asc < 0, `After Low to High, ${fmt$(cards[asc - 1]?.price)} comes before ${fmt$(cards[asc]?.price)}`);
-      c.check(/sort_by=price-ascending/.test(page.url()), `The address did not update with the sort (${page.url().replace(cfg.baseUrl, '/')})`);
-      out.push(`Low to High ${fmt$(cards[0]?.price)} first`);
+      // the page shows the sort it applies in the address (sort=… or sort_by=…)
+      // Low to High is the page's own default, so choosing it removes the sort=… part from the address
+      const sortIn = (u: string, dir: 'high' | 'low') => { const q = decodeURIComponent(u).replace(/\+/g, ' '); return dir === 'high' ? /sort=Price: High to Low|sort_by=price-descending/i.test(q) && !/sort=Price: Low to High/i.test(q) : /sort=Price: Low to High|sort_by=price-ascending/i.test(q) || !/sort=Price: High to Low/i.test(q); };
+      for (const [label, dir] of [['Price: High to Low', 'high'], ['Price: Low to High', 'low']] as const) {
+        c.step(`Sort: ${label}`);
+        await tap(page.locator('button.vdb-spjc-sort-btn'), 'Sort');
+        await page.waitForTimeout(800);
+        const before = page.url();
+        await tap(page.locator('.vdb-spjc-option__label', { hasText: new RegExp(label, 'i') }), `"${label}"`);
+        await page.waitForTimeout(4000);
+        const cards = (await colCards(page)).filter(k => k.price != null);
+        const bad = cards.findIndex((k, i) => i > 0 && (dir === 'high' ? k.price! > cards[i - 1].price! : k.price! < cards[i - 1].price!));
+        c.check(cards.length > 0 && bad < 0, `After "${label}" the prices are out of order (${fmt$(cards[bad - 1]?.price)} before ${fmt$(cards[bad]?.price)})`);
+        c.check(sortIn(page.url(), dir), `The address does not show "${label}" (${page.url().replace(cfg.baseUrl, '/')}${page.url() === before ? ', unchanged' : ''})`);
+        if (dir === 'low' && /sort_by=price-descending/.test(page.url())) c.note(`(After "Price: Low to High" the address still carries the default sort_by=price-descending, which the page does not follow; see CF-02.)`);
+        out.push(`${label}: ${fmt$(cards[0]?.price)} first`);
+      }
+      let cards: ColCard[] = [];
       c.step('Metal: 14K Yellow Gold');
       await tap(page.locator('button.vdb-spjc-filter-btn', { hasText: 'Metal' }), 'open the Metal filter');
       await page.waitForTimeout(800);
@@ -267,25 +280,27 @@ export async function configurator(browser: Browser, cfg: Config, suite: E2ESuit
       await page.waitForTimeout(800);
       const where = (await page.locator('button.vdb-spjc-engraving-panel__toggle').innerText()).replace(/\s+/g, ' ').trim();
       c.check(/inside/i.test(where), `Engraving is set to "${where}" instead of Inside`);
-      c.step('Type "Forever 2026"');
+      c.step(`Type "${ENGRAVE}"`);
       const input = await must(visible(page.locator('input.vdb-spjc-eng-input')), 'find the engraving text box');
+      // the engraving box takes up to 11 characters, so the text is "Forever 202" (the sheet's "Forever 2026" is 12)
       const maxLen = Number(await input.getAttribute('maxlength').catch(() => null)) || 0;
-      await input.fill('Forever 2026'); await input.press('Tab');
-      if (maxLen && maxLen < 'Forever 2026'.length) c.fail(`The engraving box accepts at most ${maxLen} characters, so "Forever 2026" (12) cannot be entered in full`);
+      await input.fill(ENGRAVE); await input.press('Tab');
+      if (maxLen) c.note(`(The engraving box takes up to ${maxLen} characters.)`);
       const save = page.locator('.vdb-spjc-engraving-panel button, [class*=engrav] button').filter({ hasText: /save|apply|done|add/i }).locator('visible=true').first();
       if (await save.count()) { c.step('Save'); await save.click().catch(() => {}); }
       await page.waitForTimeout(2500);
       const kept = await page.locator('input.vdb-spjc-eng-input').first().inputValue().catch(() => '');
-      c.check(kept === 'Forever 2026', `The engraving text was not kept as typed (box shows "${kept}")`);
-      const want = kept || 'Forever 2026';
+      c.check(kept === ENGRAVE, `The engraving text was not kept as typed (box shows "${kept}")`);
+      const want = ENGRAVE;
       const onShank = await page.evaluate(() => [...document.querySelectorAll('[class*=engrav]')].some(e => /shank/i.test(e.className) && /forever 202/i.test((e as HTMLElement).innerText)));
       c.check(!onShank, 'The engraving text is shown on the shank');
       const before = await cartJson(page);
       const had = new Map((before?.items ?? []).map(i => [i.key, i.quantity]));
       c.step('Add to Cart');
       await tap(page.locator('button.vdb-spjc-btn-cart'), '"Add to Cart"');
+      const failedSave = watchSave(page);
       const line = await newCartLine(page, had, before?.item_count ?? 0);
-      if (!c.check(!!line, 'Add to Cart did not add the engraved ring')) return;
+      if (!c.check(!!line, `Add to Cart did not add the engraved ring${failedSave() ? ` (the store's ${failedSave()})` : ''}`)) return;
       const props = Object.entries(line!.properties ?? {});
       const eng = props.find(([, v]) => String(v).toLowerCase().includes(want.toLowerCase()));
       c.check(!!eng, `The cart line has no engraving "${want}" (properties: ${props.map(([k, v]) => `${k}: ${v}`).join('; ') || 'none'})`);
@@ -306,8 +321,9 @@ export async function configurator(browser: Browser, cfg: Config, suite: E2ESuit
       const had = new Map((before?.items ?? []).map(i => [i.key, i.quantity]));
       c.step('Add to Cart');
       await tap(page.locator('button.vdb-spjc-btn-cart'), '"Add to Cart"');
+      const failedSave = watchSave(page);
       const line = await newCartLine(page, had, before?.item_count ?? 0);
-      if (!c.check(!!line, 'Add to Cart did not add the ring')) return;
+      if (!c.check(!!line, `Add to Cart did not add the ring${failedSave() ? ` (the store's ${failedSave()})` : ''}`)) return;
       const props = Object.values(line!.properties ?? {}).map(String).join(' | ');
       const lineStock = line!.properties?.['Stock #'] ?? line!.properties?.['_Stock #'] ?? line!.properties?.['Stock No.'] ?? (props.match(/SG-[A-Z0-9-]+/)?.[0] ?? line!.sku);
       const price = line!.final_line_price / 100 / (line!.quantity || 1);

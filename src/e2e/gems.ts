@@ -237,9 +237,10 @@ export async function gemstones(browser: Browser, cfg: Config, suite: E2ESuite, 
       c.check(price > 0, 'The gemstone detail shows no price');
       const img = await page.locator('#vdbgs_back_to_search_a').locator('xpath=ancestor::*[.//*[@id="vdbgs_add_to_cart_btn"]][1]').locator('img').evaluateAll(is => is.some(i => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0 && i.getBoundingClientRect().width > 100)).catch(() => false);
       c.check(img, 'The gemstone image does not load');
-      const stock = det.val('Stock #') ?? det.val('Stock') ?? gem?.stock_num;
+      const stock = det.val('Stock #') ?? det.val('Stock') ?? gem?.stock_num; // for the cart check (the store knows it even if the page does not show it)
       picked = { card, gem, price, stock };
-      c.actual = `${card.name} (${stock}, random ${type}): stock number, gemstone, shape, carat, measurements, lab, ${fmt$(price)} and image shown.`;
+      const shownF = need.filter(l => !missing.includes(l)).map(l => ({ Stock: 'stock number', Type: 'gemstone' } as Record<string, string>)[l] ?? l.toLowerCase());
+      c.actual = `${card.name} (${gem?.stock_num ?? 'stock number not on the page'}, random ${type}): shows ${shownF.join(', ')}, ${fmt$(price)}${img ? ' and image' : ''}${missing.length ? `; not shown: ${missing.map(l => l === 'Stock' ? 'stock number' : l.toLowerCase()).join(', ')}` : ''}.`;
     });
 
     await suite.run('GS-10', page, async c => {

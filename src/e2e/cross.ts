@@ -123,7 +123,9 @@ export async function crossCart(browser: Browser, cfg: Config, suite: E2ESuite, 
       c.step('Remove one item');
       await must(page.locator('cart-remove-button a, cart-remove-button button, .cart-item__remove').last().click(), 'remove a cart line');
       await page.waitForTimeout(3500);
+      await page.waitForLoadState('domcontentloaded').catch(() => {});
       cart = await cartJson(page);
+      for (let k = 0; k < 8 && (!cart || cart.item_count >= countBefore); k++) { await page.waitForTimeout(1500); cart = (await cartJson(page)) ?? cart; }
       if (!cart) throw new StepError('Could not read the cart after removing an item');
       c.check(cart.item_count < countBefore, `Removing an item did not change the cart (${countBefore} → ${cart.item_count})`);
       const t2 = await pageTotal();

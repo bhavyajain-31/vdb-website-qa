@@ -47,7 +47,7 @@ export async function ringJourneys(browser: Browser, cfg: Config, suite: E2ESuit
       if (!p.row) { c.blocked(`No ${brand} settings were found to test`); return; }
       if (p.note) c.note(`(${p.note}.)`);
       c.step(`Setting picked at random from ${brand} (${nf(p.total)} settings): ${p.row.short_title} (${p.row.stock_num})`);
-      ring = await settingFirstWithRetry(page, cfg, c, picks, p.row, async avoid => (await pickSetting(ctx, cfg, picks, brand, undefined, undefined, avoid)).row, { size: 7 });
+      ring = await settingFirstWithRetry(page, cfg, c, picks, p.row, async avoid => (await pickSetting(ctx, cfg, picks, brand, undefined, undefined, avoid)).row, { size: 7, onReview: r => { ring = r; } });
       c.actual = `${brand} setting first: ${ringLine(ring)}.`;
     }, [], 300_000);
 
@@ -81,7 +81,7 @@ export async function ringJourneys(browser: Browser, cfg: Config, suite: E2ESuit
       if (setting == null || stone == null || sub == null) throw new StepError(`Could not read the prices on the completed ring (setting ${fmt$(setting)}, stone ${fmt$(stone)}, subtotal ${fmt$(sub)})`);
       c.check(Math.abs(setting + stone - sub) < 0.005, `Subtotal ${fmt$(sub)} is not setting + stone (${fmt$(setting)} + ${fmt$(stone)} = ${fmt$(setting + stone)})`);
       c.actual = `Setting ${fmt$(setting)} + stone ${fmt$(stone)} = subtotal ${fmt$(sub)}.`;
-    }, ['RC-02']);
+    });
 
     await suite.run('RC-13', page, async c => {
       if (!/rb-ring-review/.test(page.url())) {
@@ -123,7 +123,7 @@ export async function ringJourneys(browser: Browser, cfg: Config, suite: E2ESuit
       const stillChosen = /Change\s*View/.test(await mainText(page)) || (await page.locator('a.vdb-rc-stepper__completed-link').locator('visible=true').count()) > 0;
       c.check(!stillChosen, `After Start Over the steps still show a chosen ${left.length ? `item (${left.join(', ')})` : 'setting or stone'}`);
       c.actual = `Change: ${oldStone?.[1] ?? 'old stone'} → ${stone.stock} in the address and summary; Start Over ${atStart ? 'returns to Design Your Ring' : 'did not return to the start'}${stillChosen ? '' : ' with nothing selected'}.`;
-    }, ['RC-02']);
+    });
     void dialogs;
   } finally { await ctx.close().catch(() => {}); }
 }
