@@ -51,7 +51,7 @@ export async function popupTest(browser: Browser, link: DiscoveredLink, cfg: Con
       return checks;
     }
     const before = await page.evaluate(() => ({
-      frames: [...document.querySelectorAll('iframe')].filter(f => (window as any).__qaVis(f)).length,
+      frames: [...document.querySelectorAll('iframe')].filter(f => (window as any).__qaPopupFrame(f)).length,
       y: window.scrollY,
       text: ((document.querySelector('main') || document.body) as HTMLElement).innerText.replace(/\s+/g, ' '),
     }));
@@ -64,8 +64,8 @@ export async function popupTest(browser: Browser, link: DiscoveredLink, cfg: Con
       kind = await page.evaluate((b) => {
         const vis = (window as any).__qaVis as (e: Element) => boolean;
         const big = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 250 && r.height > 200; };
-        if ([...document.querySelectorAll('iframe')].filter(f => vis(f) && big(f)).length > b.frames) return 'iframe';
-        if ([...document.querySelectorAll('[role="dialog"], [aria-modal="true"], .modal, [class*="popup"]')].some(d => vis(d) && big(d) && !d.closest('.contact-popup--wrapper'))) return 'dialog';
+        if ([...document.querySelectorAll('iframe')].filter(f => (window as any).__qaPopupFrame(f)).length > b.frames) return 'iframe';
+        if ([...document.querySelectorAll('[role="dialog"], [aria-modal="true"], .modal, [class*="popup"]')].some(d => vis(d) && big(d) && !d.closest((window as any).__qaNotPopup))) return 'dialog';
         if (Math.abs(window.scrollY - b.y) > 50) return 'jump';
         // tabs / accordions: the visible content of the page changes
         const now = ((document.querySelector('main') || document.body) as HTMLElement).innerText.replace(/\s+/g, ' ');
@@ -82,7 +82,7 @@ export async function popupTest(browser: Browser, link: DiscoveredLink, cfg: Con
     if (kind === 'dialog') {
       for (let i = 0; i < 10 && kind === 'dialog'; i++) {
         await page.waitForTimeout(400);
-        const hasFrame = await page.evaluate(() => [...document.querySelectorAll('iframe')].some(f => (window as any).__qaVis(f) && f.getBoundingClientRect().width > 250)).catch(() => false);
+        const hasFrame = await page.evaluate(() => [...document.querySelectorAll('iframe')].some(f => (window as any).__qaPopupFrame(f))).catch(() => false);
         if (hasFrame) kind = 'iframe';
       }
     }
@@ -95,7 +95,7 @@ export async function popupTest(browser: Browser, link: DiscoveredLink, cfg: Con
     let inside: Inside;
     let frame: Frame | null = null;
     if (kind === 'iframe') {
-      const handle = await page.evaluateHandle(() => [...document.querySelectorAll('iframe')].filter(f => (window as any).__qaVis(f)).sort((a, b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height)[0]);
+      const handle = await page.evaluateHandle(() => [...document.querySelectorAll('iframe')].filter(f => (window as any).__qaPopupFrame(f)).sort((a, b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height)[0]);
       frame = await handle.asElement()?.contentFrame() ?? null;
       const src = await handle.evaluate(f => (f as HTMLIFrameElement).src).catch(() => '');
       if (frame) {
@@ -106,7 +106,7 @@ export async function popupTest(browser: Browser, link: DiscoveredLink, cfg: Con
       inside = frame ? await readInside(frame, null) : { title: '', textLen: 0, buttons: [], imgs: [] };
       checks.push({ name: 'Popup opens', status: 'PASS', mandatory: true, detail: `Opens a popup${src ? ` (${new URL(src).host})` : ''}` });
     } else {
-      await page.evaluate(() => { const d = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], .modal, [class*="popup"]')].find(d => (window as any).__qaVis(d) && !d.closest('.contact-popup--wrapper')); d?.setAttribute('data-qa-popup', '1'); });
+      await page.evaluate(() => { const d = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], .modal, [class*="popup"]')].find(d => (window as any).__qaVis(d) && !d.closest((window as any).__qaNotPopup)); d?.setAttribute('data-qa-popup', '1'); });
       inside = await readInside(page, '[data-qa-popup="1"]');
       checks.push({ name: 'Popup opens', status: 'PASS', mandatory: true, detail: 'Opens a popup' });
     }
@@ -137,12 +137,19 @@ export async function popupTest(browser: Browser, link: DiscoveredLink, cfg: Con
 
     // close control
     const closed = await (async () => {
-      const close = page.locator('[aria-label*="close" i], .tf-v1-close, [class*="close"]').filter({ visible: true }).first();
+      // the popup's own close control: Typeform's first, never a site widget's (e.g. the wishlist toast's ×)
+      await page.evaluate(() => {
+        const w = window as any;
+        const all = [...document.querySelectorAll('.tf-v1-close, [data-qa-popup="1"] [aria-label*="close" i], [data-qa-popup="1"] [class*="close"], [aria-label*="close" i], [class*="close"]')];
+        const c = all.find(e => w.__qaVis(e) && !e.closest(w.__qaNotPopup));
+        c?.setAttribute('data-qa-close', '1');
+      }).catch(() => {});
+      const close = page.locator('[data-qa-close="1"]').first();
       if (await close.count()) await close.click({ timeout: 3000 }).catch(() => close.evaluate((x: HTMLElement) => x.click()));
       else await page.keyboard.press('Escape');
       await page.waitForTimeout(1200);
       return page.evaluate((kind) => kind === 'iframe'
-        ? ![...document.querySelectorAll('iframe')].some(f => (window as any).__qaVis(f) && f.getBoundingClientRect().width > 250)
+        ? ![...document.querySelectorAll('iframe')].some(f => (window as any).__qaPopupFrame(f))
         : !document.querySelector('[data-qa-popup="1"]') || !(window as any).__qaVis(document.querySelector('[data-qa-popup="1"]')), kind).catch(() => false);
     })();
     checks.push({ name: 'Popup closes', status: closed ? 'PASS' : 'FAIL', mandatory: true, severity: 'minor', detail: closed ? 'The close (×) button closes it' : 'The popup could not be closed with its close button or Esc' });

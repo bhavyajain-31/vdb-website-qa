@@ -447,7 +447,7 @@ export async function discover(browser: Browser, cfg: Config, inv: Inventory): P
   await page.waitForTimeout(800);
   const popups = await dismissPopups(page);
   if (popups.length) {
-    const still = await page.evaluate(() => [...document.querySelectorAll('.contact-popup--wrapper, [aria-modal="true"]')].some(e => (window as any).__qaVis(e))).catch(() => false);
+    const still = await page.evaluate(() => [...document.querySelectorAll('.contact-popup--wrapper, [aria-modal="true"]')].some(e => (window as any).__qaVis(e) && !e.closest('.vdb-wishlist-popup, [class*="wishlist"]'))).catch(() => false);
     components.push({
       id: 'POPUP-1', name: 'Scroll-triggered popup can be closed', kind: 'popup', status: still ? 'FAIL' : 'PASS',
       steps: [{ step: 'Scroll homepage, then click the popup close control', url: home, note: `Closed: ${popups.join(', ')}` }],

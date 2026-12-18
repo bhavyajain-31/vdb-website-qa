@@ -6,6 +6,8 @@ import { AppGate, gate } from './throttle.js';
  * Injected into every page.
  * - __qaVis(el): true only if the element is really visible to a user (ancestors' display/visibility/
  *   opacity and clipping containers are taken into account; closed mega-menu panels count as hidden).
+ * - __qaPopupFrame(iframe), __qaNotPopup: what counts as a popup in popup tests (reCAPTCHA and the wishlist
+ *   drawer do not).
  * - __qaCount(): the page's own result total ("832 Results", "14 products").
  * - __qaLcp: Largest Contentful Paint, for the performance report.
  */
@@ -20,9 +22,15 @@ window.__qaVis = function (e) {
   if (!e || !e.isConnected) return false;
   const r = e.getBoundingClientRect();
   if (r.width < 2 || r.height < 2) return false;
+  // parked off the page to the left or top (closed side drawers, reCAPTCHA frames at -9999 px): no user can see it
+  if (r.right + window.scrollX <= 1 || r.bottom + window.scrollY <= 1) return false;
+  // (below the screen is not counted: long fixed menus can run past the bottom edge)
+  const offScreen = r.right <= 1 || r.left >= window.innerWidth - 1 || r.bottom <= 1;
   for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
     const s = getComputedStyle(n);
     if (s.display === 'none' || s.visibility === 'hidden' || parseFloat(s.opacity) === 0) return false;
+    // fixed panels (e.g. the closed wishlist drawer) do not scroll into view: outside the screen means hidden
+    if (offScreen && s.position === 'fixed') return false;
     if (n === e || n === document.body || n === document.documentElement) continue;
     const clipX = s.overflowX !== 'visible', clipY = s.overflowY !== 'visible';
     if (clipX || clipY) {
@@ -33,6 +41,15 @@ window.__qaVis = function (e) {
   }
   return true;
 };
+// a popup's own frame: visible, popup-sized, and not a reCAPTCHA widget
+window.__qaPopupFrame = function (f) {
+  if (!window.__qaVis(f)) return false;
+  if (/recaptcha/i.test((f.src || '') + ' ' + (f.title || ''))) return false;
+  const r = f.getBoundingClientRect();
+  return r.width > 250 && r.height > 200;
+};
+// site widgets that look like popups but are not opened by the link under test
+window.__qaNotPopup = '.contact-popup--wrapper, .vdb-wishlist-popup, [class*="wishlist"]';
 window.__qaCount = function () {
   const re = /^\\s*([\\d,]+)\\s+(results?|products?)(\\s+found)?\\b/i;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
